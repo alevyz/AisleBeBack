@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=18";
+import { firebaseConfig, logoKey } from "./config.js?v=19";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -379,20 +379,34 @@ function leaveEditor() {
   $("unsaved").showModal();
 }
 
-function isOutside(event, box) {
-  const r = box.getBoundingClientRect();
-  return event.target === box
-    && (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom);
-}
-
+// The dialog fills the screen and the window (.panel) sits inside it, so a press
+// that lands on the dialog itself is a press outside the window.
 function onClickOutside(box, action) {
   // The press must also start outside, so dragging to select text never closes the window.
   let startedOutside = false;
-  box.addEventListener("pointerdown", (event) => { startedOutside = isOutside(event, box); });
+  box.addEventListener("pointerdown", (event) => { startedOutside = event.target === box; });
   box.addEventListener("click", (event) => {
-    if (startedOutside && isOutside(event, box)) action();
+    if (startedOutside && event.target === box) action();
     startedOutside = false;
   });
+
+  // iPhones don't reliably send a click here, so taps are handled directly.
+  let touch = null;
+  box.addEventListener("touchstart", (event) => {
+    const t = event.touches[0];
+    touch = event.target === box && event.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+  }, { passive: true });
+  box.addEventListener("touchend", (event) => {
+    if (!touch) return;
+    const t = event.changedTouches[0];
+    const moved = Math.hypot(t.clientX - touch.x, t.clientY - touch.y);
+    touch = null;
+    if (moved > 12) return; // a swipe, not a tap
+    event.preventDefault(); // stops a second click from landing on the list behind
+    startedOutside = false;
+    action();
+  });
+  box.addEventListener("touchcancel", () => { touch = null; });
 }
 
 onClickOutside($("editor"), leaveEditor);

@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon.png?v=11">
   <link rel="icon" href="icon.png?v=11">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
   <noscript>This list needs JavaScript turned on.</noscript>
@@ -63,7 +63,7 @@
 
   <!-- Edit an item -->
   <dialog id="editor" aria-labelledby="editor-title">
-    <form id="edit-form">
+    <form id="edit-form" class="panel">
       <h2 id="editor-title">Edit item</h2>
       <div class="photo-row">
         <div id="edit-photo" class="photo"></div>
@@ -93,16 +93,18 @@
 
   <!-- Asked when leaving the edit window with unsaved changes -->
   <dialog id="unsaved" role="alertdialog" aria-labelledby="unsaved-title">
+    <div class="panel">
     <h2 id="unsaved-title">Save changes?</h2>
     <div class="actions">
       <button type="button" id="unsaved-save" class="primary">Save</button>
       <button type="button" id="unsaved-discard" class="plain danger">Don't save</button>
       <button type="button" id="unsaved-back" class="plain">Keep editing</button>
     </div>
+    </div>
   </dialog>
 
   <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
 
-  <script type="module" src="app.js?v=18"></script>
+  <script type="module" src="app.js?v=19"></script>
 </body>
 </html>
