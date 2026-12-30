@@ -11,6 +11,7 @@
   --accent: #873a08;
   --badge: #f29a62;
   --on-badge: #0d1c38;
+  --field-active: #e6edf9;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -22,6 +23,7 @@
   --main: #f29a62;
   --on-main: #0d1c38;
   --accent: #f7ab79;
+  --field-active: #243a66;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -34,7 +36,8 @@ body {
 }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* Shown when moving through the page with the Tab key. */
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 h1 { font-size: clamp(1.5rem, 8vw, 2rem); line-height: 1.1; margin: 0; }
 h2 { font-size: 1.25rem; margin: 0; }
 
@@ -71,7 +74,10 @@ h2 { font-size: 1.25rem; margin: 0; }
 
 /* Inputs and buttons */
 input:not([type="file"]):not([type="checkbox"]) { width: 100%; min-height: 2.875rem; padding: .5rem .8rem; background: var(--surface); border: 1px solid var(--soft); border-radius: .6rem; }
+/* The field you're typing in: a stronger border and a pale blue fill. */
+input:not([type="file"]):not([type="checkbox"]):focus { outline: 2px solid transparent; border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); background: var(--field-active); }
 input::placeholder { color: var(--soft); opacity: 1; }
+input:focus::placeholder { color: color-mix(in srgb, var(--soft) 80%, var(--ink)); }
 #add-form { display: flex; gap: .5rem; padding: .85rem 0; }
 .primary { min-height: 2.875rem; padding: 0 1.2rem; border: 0; border-radius: .6rem; background: var(--main); color: var(--on-main); font-weight: 700; }
 .plain { min-height: 2.75rem; padding: 0 .4rem; border: 0; background: none; color: var(--main); font-weight: 600; }
@@ -122,7 +128,7 @@ dialog::backdrop { background: rgb(13 26 49 / .55); }
 #edit-photo { width: 7rem; height: 7rem; flex: none; font-size: 2.5rem; }
 .file-button { display: inline-grid; place-items: center; min-height: 2.75rem; padding: 0 1rem; border: 2px solid var(--main); border-radius: .6rem; color: var(--main); position: relative; }
 .file-button input { position: absolute; inset: 0; width: 100%; opacity: 0; }
-.file-button:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.file-button:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 2px; }
 fieldset { border: 0; margin: 0; padding: 0; }
 legend { font-weight: 600; padding: 0; }
 #edit-stores { display: grid; grid-template-columns: 1fr 1fr; }
