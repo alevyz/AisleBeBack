@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=20";
+import { firebaseConfig, logoKey } from "./config.js?v=21";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -271,13 +271,13 @@ function receiveHistory(list) {
   if (view === "history") render();
 }
 
-// Things bought at the same store within 3 hours of each other are one visit.
+// Things bought at the same store are one visit until an hour passes with nothing bought there.
 function visits() {
   const all = [];
   const latest = new Map();
   for (const entry of history) {
     let visit = latest.get(entry.store);
-    if (!visit || visit.earliest - entry.at > 3 * HOUR) {
+    if (!visit || visit.earliest - entry.at > HOUR) {
       visit = { store: entry.store, at: entry.at, entries: [] };
       latest.set(entry.store, visit);
       all.push(visit);
