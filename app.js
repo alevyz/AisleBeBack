@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=14";
+import { firebaseConfig, logoKey } from "./config.js?v=15";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -500,6 +500,13 @@ function findObject(img) {
     const p = (y * w + x) * 4;
     return Math.max(Math.abs(px[p] - bg[0]), Math.abs(px[p + 1] - bg[1]), Math.abs(px[p + 2] - bg[2])) > 14;
   };
+  // Only trim when much of the edge really is one plain color.
+  let same = 0;
+  for (let x = 0; x < w; x++) same += !differs(x, 0) + !differs(x, h - 1);
+  for (let y = 0; y < h; y++) same += !differs(0, y) + !differs(w - 1, y);
+  const all = { x: 0, y: 0, w: W, h: H };
+  if (same < (w + h) * 2 * 0.4) return { box: all, color: "#fff", trimmed: false };
+
   const plain = (length, test) => {
     let found = 0;
     for (let n = 0; n < length; n++) if (test(n) && ++found > length * 0.004) return false;
@@ -511,7 +518,7 @@ function findObject(img) {
   while (left < right && plain(h, (y) => differs(left, y))) left++;
   while (right > left && plain(h, (y) => differs(right - 1, y))) right--;
   const color = `rgb(${bg.join(",")})`;
-  const whole = { box: { x: 0, y: 0, w: W, h: H }, color, trimmed: false };
+  const whole = { box: all, color, trimmed: false };
   if (up >= down || left >= right) return whole; // nothing stands out, so keep everything
   if (!up && !left && right === w && down === h) return whole;
 
