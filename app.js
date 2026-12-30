@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=16";
+import { firebaseConfig, logoKey } from "./config.js?v=17";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -330,6 +330,19 @@ for (const name of STORES) {
   $("edit-stores").append(label);
 }
 
+// One button ticks every store, or clears them all once every store is ticked.
+const storeBoxes = () => [...$("edit-stores").querySelectorAll("input")];
+const everyStoreTicked = () => storeBoxes().every((box) => box.checked);
+function updateStoresAll() {
+  $("stores-all").textContent = everyStoreTicked() ? "Deselect all" : "Select all";
+}
+$("stores-all").onclick = () => {
+  const tick = !everyStoreTicked();
+  for (const box of storeBoxes()) box.checked = tick;
+  updateStoresAll();
+};
+$("edit-stores").addEventListener("change", updateStoresAll);
+
 function showEditPhoto() {
   fillPhoto($("edit-photo"), editing.name, editPhoto);
   $("photo-remove").hidden = !editPhoto;
@@ -343,6 +356,7 @@ function openEditor(item) {
   form.elements.note.value = item.note;
   for (const box of form.querySelectorAll('[name="stores"]')) box.checked = item.stores.includes(box.value);
   $("edit-error").textContent = "";
+  updateStoresAll();
   showEditPhoto();
   editStart = formState();
   $("editor").showModal();

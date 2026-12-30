@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon.png?v=11">
   <link rel="icon" href="icon.png?v=11">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
   <noscript>This list needs JavaScript turned on.</noscript>
@@ -74,11 +74,14 @@
       </div>
       <label>Name <input name="name" required maxlength="80" autocomplete="off"></label>
       <label>Note <input name="note" maxlength="200" autocomplete="off" placeholder="Brand, size, ripeness"></label>
-      <fieldset>
-        <legend>Stores</legend>
+      <div role="group" aria-labelledby="stores-title">
+        <div class="stores-row">
+          <span id="stores-title">Stores</span>
+          <button type="button" id="stores-all" class="plain">Select all</button>
+        </div>
         <div id="edit-stores"></div>
         <p class="hint">Leave all unselected to show it at every store.</p>
-      </fieldset>
+      </div>
       <p id="edit-error" class="error" role="alert"></p>
       <div class="actions">
         <button class="primary">Save</button>
@@ -100,6 +103,6 @@
 
   <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
 
-  <script type="module" src="app.js?v=16"></script>
+  <script type="module" src="app.js?v=17"></script>
 </body>
 </html>
