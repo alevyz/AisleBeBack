@@ -8,7 +8,7 @@
   --line: #e6dac8;
   --main: #14284b;
   --on-main: #fff3e2;
-  --accent: #873a08;
+  --danger: #951b30;
   --badge: #f29a62;
   --on-badge: #0d1c38;
   --field-active: #e6edf9;
@@ -22,7 +22,7 @@
   --line: #2d4066;
   --main: #f29a62;
   --on-main: #0d1c38;
-  --accent: #f7ab79;
+  --danger: #ffa3b1;
   --field-active: #243a66;
 }
 * { box-sizing: border-box; }
@@ -52,13 +52,13 @@ h2 { font-size: 1.25rem; margin: 0; }
 #theme { width: 2.75rem; padding: 0; display: grid; place-items: center; }
 #theme svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 :root:not([data-theme="dark"]) #theme .sun, :root[data-theme="dark"] #theme .moon { display: none; }
-.notice { background: var(--surface); border-left: 4px solid var(--accent); margin: .5rem 0 0; padding: .6rem .8rem; font-size: .9375rem; }
+.notice { background: var(--surface); border-left: 4px solid var(--badge); margin: .5rem 0 0; padding: .6rem .8rem; font-size: .9375rem; }
 
 /* Store buttons, fixed to the bottom of the screen */
 #stores { position: fixed; inset: auto 0 0; display: flex; flex-wrap: wrap; gap: .5rem; padding: .6rem max(.75rem, calc(50% - 20rem)) calc(.6rem + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); }
 #stores button { position: relative; flex: 1 0 auto; min-height: 2.75rem; padding: 0 .7rem; border: 1px solid var(--soft); border-radius: 1.4rem; background: none; font-size: 1rem; }
 #stores button[aria-pressed="true"] { background: var(--main); border-color: var(--main); color: var(--on-main); font-weight: 700; }
-#stores .count { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 700; margin-left: .35rem; }
+#stores .count { font-variant-numeric: tabular-nums; font-weight: 700; margin-left: .35rem; }
 #stores .count:empty { display: none; }
 #stores button[aria-pressed="true"] .count { color: inherit; }
 
@@ -81,14 +81,13 @@ input:focus::placeholder { color: color-mix(in srgb, var(--soft) 80%, var(--ink)
 #add-form { display: flex; gap: .5rem; padding: .85rem 0; }
 .primary { min-height: 2.875rem; padding: 0 1.2rem; border: 0; border-radius: .6rem; background: var(--main); color: var(--on-main); font-weight: 700; }
 .plain { min-height: 2.75rem; padding: 0 .4rem; border: 0; background: none; color: var(--main); font-weight: 600; }
-.danger, .error { color: var(--accent); }
+.danger, .error { color: var(--danger); }
 .error { margin: 0; }
 .error:empty { display: none; }
 
 /* Items */
 section { margin-top: 1rem; }
 #other-section { margin-top: 2.25rem; }
-#needed-count { color: var(--accent); }
 ul { list-style: none; margin: .4rem 0 0; padding: 0; }
 li { display: grid; grid-template-columns: 1fr auto; column-gap: .6rem; align-items: center; padding: .7rem 0; border-bottom: 1px solid var(--line); }
 .open { display: grid; grid-template-columns: auto 1fr; gap: .8rem; align-items: center; min-width: 0; padding: 0; border: 0; background: none; text-align: left; }
