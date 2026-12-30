@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon.png?v=11">
   <link rel="icon" href="icon.png?v=11">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
   <noscript>This list needs JavaScript turned on.</noscript>
@@ -88,8 +88,18 @@
     </form>
   </dialog>
 
+  <!-- Asked when leaving the edit window with unsaved changes -->
+  <dialog id="unsaved" role="alertdialog" aria-labelledby="unsaved-title">
+    <h2 id="unsaved-title">Save changes?</h2>
+    <div class="actions">
+      <button type="button" id="unsaved-save" class="primary">Save</button>
+      <button type="button" id="unsaved-discard" class="plain danger">Don't save</button>
+      <button type="button" id="unsaved-back" class="plain">Keep editing</button>
+    </div>
+  </dialog>
+
   <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
 
-  <script type="module" src="app.js?v=12"></script>
+  <script type="module" src="app.js?v=13"></script>
 </body>
 </html>

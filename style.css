@@ -111,6 +111,12 @@ form label input { font-weight: 400; }
 #signin-form { margin-top: 1.5rem; }
 dialog { width: min(100%, 34rem); max-width: none; max-height: 92dvh; margin: auto auto 0; padding: 1.25rem 1rem calc(1rem + env(safe-area-inset-bottom)); border: 0; border-radius: 1.25rem 1.25rem 0 0; background: var(--page); color: var(--ink); overflow-y: auto; }
 dialog::backdrop { background: rgb(13 26 49 / .55); }
+/* On computers and tablets, the edit window sits in the middle of the screen. */
+@media (min-width: 40rem) {
+  dialog { margin: auto; padding: 1.5rem; border-radius: 1.25rem; }
+}
+#unsaved { width: min(calc(100% - 2rem), 25rem); margin: auto; padding: 1.25rem; border-radius: 1.25rem; overflow-wrap: anywhere; }
+#unsaved .actions { margin-top: 1rem; }
 .photo-row { display: flex; gap: 1rem; align-items: center; }
 #edit-photo { width: 7rem; height: 7rem; flex: none; font-size: 2.5rem; }
 .file-button { display: inline-grid; place-items: center; min-height: 2.75rem; padding: 0 1rem; border: 2px solid var(--main); border-radius: .6rem; color: var(--main); position: relative; }

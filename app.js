@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=12";
+import { firebaseConfig, logoKey } from "./config.js?v=13";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -317,6 +317,7 @@ $("add-form").addEventListener("submit", (event) => {
 /* ---------- Editing ---------- */
 
 let editing = null;
+let editStart = "";   // the form as it was when the window opened
 let editPhoto = "";
 
 for (const name of STORES) {
@@ -343,8 +344,53 @@ function openEditor(item) {
   for (const box of form.querySelectorAll('[name="stores"]')) box.checked = item.stores.includes(box.value);
   $("edit-error").textContent = "";
   showEditPhoto();
+  editStart = formState();
   $("editor").showModal();
 }
+
+function formState() {
+  const form = $("edit-form");
+  return JSON.stringify([
+    form.elements.name.value.trim(),
+    form.elements.note.value.trim(),
+    [...form.querySelectorAll('[name="stores"]:checked')].map((box) => box.value),
+    editPhoto,
+  ]);
+}
+
+// Clicking outside or pressing Esc closes the window. Unsaved changes get a question first.
+function leaveEditor() {
+  if (formState() === editStart) { $("editor").close(); return; }
+  $("unsaved-title").textContent = `Save changes to ${editing.name}?`;
+  $("unsaved").showModal();
+}
+
+function isOutside(event, box) {
+  const r = box.getBoundingClientRect();
+  return event.target === box
+    && (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom);
+}
+
+function onClickOutside(box, action) {
+  // The press must also start outside, so dragging to select text never closes the window.
+  let startedOutside = false;
+  box.addEventListener("pointerdown", (event) => { startedOutside = isOutside(event, box); });
+  box.addEventListener("click", (event) => {
+    if (startedOutside && isOutside(event, box)) action();
+    startedOutside = false;
+  });
+}
+
+onClickOutside($("editor"), leaveEditor);
+onClickOutside($("unsaved"), () => $("unsaved").close());
+$("editor").addEventListener("cancel", (event) => {
+  if (event.target !== $("editor")) return; // closing the photo picker also sends "cancel"
+  event.preventDefault();
+  leaveEditor();
+});
+$("unsaved-save").onclick = () => { $("unsaved").close(); $("edit-form").requestSubmit(); };
+$("unsaved-discard").onclick = () => { $("unsaved").close(); $("editor").close(); };
+$("unsaved-back").onclick = () => $("unsaved").close();
 
 $("edit-form").addEventListener("submit", (event) => {
   event.preventDefault();
