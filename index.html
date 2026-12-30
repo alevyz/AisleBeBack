@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon.png?v=11">
   <link rel="icon" href="icon.png?v=11">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=19">
+  <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
   <noscript>This list needs JavaScript turned on.</noscript>
@@ -46,7 +46,7 @@
         <button class="primary">Add</button>
       </form>
     </header>
-    <main>
+    <main id="list-view">
       <section aria-labelledby="needed-title">
         <h2 id="needed-title">Needed <span id="needed-count"></span></h2>
         <ul id="needed"></ul>
@@ -56,6 +56,12 @@
         <h2 id="other-title">Not needed</h2>
         <ul id="other"></ul>
       </section>
+    </main>
+    <!-- Past grocery runs -->
+    <main id="history-view" hidden>
+      <h2>History</h2>
+      <p id="history-empty" class="empty"></p>
+      <div id="visits"></div>
     </main>
     <!-- Store buttons, fixed to the bottom of the screen -->
     <nav id="stores" aria-label="Stores"></nav>
@@ -105,6 +111,6 @@
 
   <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
 
-  <script type="module" src="app.js?v=19"></script>
+  <script type="module" src="app.js?v=20"></script>
 </body>
 </html>

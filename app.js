@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=19";
+import { firebaseConfig, logoKey } from "./config.js?v=20";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -15,6 +15,10 @@ const $ = (id) => document.getElementById(id);
 
 let items = [];        // every item, needed or not
 let store = "All";     // the selected store tab
+let view = "list";     // "list" or "history"
+let history = [];      // every logged "Got it", newest first
+let historyLoaded = false;
+let historyProblem = "";
 let db = null;         // where items are saved (this phone, or shared)
 let loaded = false;
 
@@ -22,8 +26,16 @@ let loaded = false;
 
 function localDatabase() {
   const KEY = "groceries-practice";
+  const LOG = "groceries-practice-history";
   const read = () => {
     try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; }
+  };
+  const readLog = () => {
+    try { return JSON.parse(localStorage.getItem(LOG)) || []; } catch { return []; }
+  };
+  const writeLog = (list) => {
+    try { localStorage.setItem(LOG, JSON.stringify(list)); } catch {}
+    receiveHistory(list);
   };
   const write = (list) => {
     try {
@@ -36,6 +48,12 @@ function localDatabase() {
   };
   return {
     start: () => receive(read()),
+    openHistory: () => receiveHistory(readLog()),
+    log: {
+      put: (id, data) => writeLog([...readLog().filter((e) => e.id !== id), { id, ...data }]),
+      update: (id, changes) => writeLog(readLog().map((e) => (e.id === id ? { ...e, ...changes } : e))),
+      remove: (id) => writeLog(readLog().filter((e) => e.id !== id)),
+    },
     newId: () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
     put: (id, data) => write([...read().filter((i) => i.id !== id), { id, ...data }]),
     update: (id, changes) => write(read().map((i) => (i.id === id ? { ...i, ...changes } : i))),
@@ -58,10 +76,30 @@ async function startShared() {
     localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }),
   });
   const list = fs.collection(cloud, "items");
+  const log = fs.collection(cloud, "history");
   const failed = (error) => toast(explain(error));
+  const logFailed = (error) => {
+    historyProblem = error && error.code === "permission-denied"
+      ? "Your grocery history isn't being saved yet. Update your Firebase rules to turn it on."
+      : explain(error);
+    notice(historyProblem);
+  };
   let stop = null;
+  let stopHistory = null;
 
   db = {
+    // Loads only when the History tab is first opened, to save on reads.
+    openHistory: () => {
+      if (stopHistory) return;
+      stopHistory = fs.onSnapshot(fs.query(log, fs.orderBy("at", "desc"), fs.limit(500)), (snapshot) => {
+        receiveHistory(snapshot.docs.map((d) => ({ ...d.data(), id: d.id })));
+      }, (error) => { stopHistory = null; historyLoaded = true; logFailed(error); render(); });
+    },
+    log: {
+      put: (id, data) => { fs.setDoc(fs.doc(log, id), data).catch(logFailed); },
+      update: (id, changes) => { fs.updateDoc(fs.doc(log, id), changes).catch(logFailed); },
+      remove: (id) => { fs.deleteDoc(fs.doc(log, id)).catch(logFailed); },
+    },
     newId: () => fs.doc(list).id,
     put: (id, data) => { fs.setDoc(fs.doc(list, id), data).catch(failed); },
     update: (id, changes) => { fs.updateDoc(fs.doc(list, id), changes).catch(failed); },
@@ -76,7 +114,7 @@ async function startShared() {
     if (!user) return;
     render();
     stop = fs.onSnapshot(list, (snapshot) => {
-      notice("");
+      notice(historyProblem);
       receive(snapshot.docs.map((d) => ({ ...d.data(), id: d.id })));
     }, (error) => notice(explain(error)));
   });
@@ -99,6 +137,7 @@ async function startShared() {
   $("signout").addEventListener("click", async () => {
     if (!confirm("Sign out on this phone?")) return;
     if (stop) { stop(); stop = null; }
+    if (stopHistory) { stopHistory(); stopHistory = null; }
     await auth.signOut(session);
     // Remove the copy of the list kept on this phone.
     try { await fs.terminate(cloud); await fs.clearIndexedDbPersistence(cloud); } catch {}
@@ -133,6 +172,9 @@ function receive(list) {
     qty: Math.max(1, Number(i.qty) || 1),
     stores: Array.isArray(i.stores) ? i.stores : [],
     needed: Boolean(i.needed),
+    gotAt: Number(i.gotAt) || 0,          // when "Got it" was last tapped
+    gotStore: String(i.gotStore || ""),   // and at which store
+    logId: String(i.logId || ""),         // and its line in the history
     photo: typeof i.photo === "string" && i.photo.startsWith("data:image/") ? i.photo : "",
   }));
   loaded = true;
@@ -177,6 +219,135 @@ function storeLabel(name) {
   return img;
 }
 
+/* ---------- Got it and Need it ---------- */
+
+const HOUR = 60 * 60 * 1000;
+
+// The store you're shopping in: the selected tab, or the item's only store.
+// On the All tab with several possible stores there's no way to know.
+function whereBought(item) {
+  if (store !== "All") return store;
+  return item.stores.length === 1 ? item.stores[0] : "";
+}
+
+const logLine = (item) => ({
+  itemId: item.id, name: item.name, qty: item.qty, store: item.gotStore, at: item.gotAt,
+});
+
+function gotIt(item) {
+  const now = { gotAt: Date.now(), gotStore: whereBought(item), logId: db.newId() };
+  db.update(item.id, { needed: false, ...now });
+  db.log.put(now.logId, logLine({ ...item, ...now }));
+  toast(`${item.name} moved to not needed`, () => {
+    db.update(item.id, { needed: true, gotAt: item.gotAt, gotStore: item.gotStore, logId: item.logId });
+    db.log.remove(now.logId);
+  });
+}
+
+// Within an hour of "Got it", going back counts as a correction: the quantity stays
+// and the history line is removed. After that, it's a new need, so it starts at 1.
+function needIt(item, more = {}) {
+  const correction = Date.now() - item.gotAt < HOUR;
+  db.update(item.id, { needed: true, qty: correction ? item.qty : 1, logId: "", ...more });
+  if (correction && item.logId) db.log.remove(item.logId);
+  toast(`${item.name} moved to needed`, () => {
+    db.update(item.id, { needed: false, qty: item.qty, logId: item.logId, stores: item.stores });
+    if (correction && item.logId) db.log.put(item.logId, logLine(item));
+  });
+}
+
+/* ---------- History ---------- */
+
+function receiveHistory(list) {
+  history = list.map((e) => ({
+    id: e.id,
+    itemId: String(e.itemId || ""),
+    name: String(e.name || "Unnamed item"),
+    qty: Math.max(1, Number(e.qty) || 1),
+    store: String(e.store || ""),
+    at: Number(e.at) || 0,
+  })).sort((a, b) => b.at - a.at);
+  historyLoaded = true;
+  if (view === "history") render();
+}
+
+// Things bought at the same store within 3 hours of each other are one visit.
+function visits() {
+  const all = [];
+  const latest = new Map();
+  for (const entry of history) {
+    let visit = latest.get(entry.store);
+    if (!visit || visit.earliest - entry.at > 3 * HOUR) {
+      visit = { store: entry.store, at: entry.at, entries: [] };
+      latest.set(entry.store, visit);
+      all.push(visit);
+    }
+    visit.earliest = entry.at;
+    visit.entries.push(entry);
+  }
+  return all;
+}
+
+function dayAndTime(at) {
+  const date = new Date(at);
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const day = date.toDateString() === today.toDateString() ? "Today"
+    : date.toDateString() === yesterday.toDateString() ? "Yesterday"
+    : date.toLocaleDateString("en-US", {
+      weekday: "short", month: "short", day: "numeric",
+      ...(date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }),
+    });
+  return `${day}, ${date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+}
+
+function visitCard(visit) {
+  const card = element("section", "visit");
+  const head = element("div", "visit-head");
+  if (visit.store) {
+    const label = storeLabel(visit.store);
+    if (label.tagName === "IMG") { label.alt = ""; head.append(label); }
+  }
+  const words = element("div", "words");
+  words.append(element("h3", "", visit.store || "Store not chosen"), element("span", "detail", dayAndTime(visit.at)));
+  head.append(words);
+  if (!visit.store) {
+    const pick = element("select");
+    pick.setAttribute("aria-label", `Choose the store for ${dayAndTime(visit.at)}`);
+    pick.append(new Option("Choose store", ""), ...STORES.map((name) => new Option(name)));
+    pick.onchange = () => { for (const e of visit.entries) db.log.update(e.id, { store: pick.value }); };
+    head.append(pick);
+  }
+
+  // The same item bought twice in one visit shows once, with the total.
+  const lines = new Map();
+  for (const e of visit.entries) {
+    const key = e.itemId || e.name;
+    const line = lines.get(key);
+    if (line) line.qty += e.qty; else lines.set(key, { ...e });
+  }
+  const list = element("ul");
+  for (const line of [...lines.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+    const li = element("li");
+    const photo = element("span", "photo");
+    fillPhoto(photo, line.name, items.find((i) => i.id === line.itemId)?.photo || "");
+    const qty = element("span", "qty", `× ${line.qty}`);
+    qty.setAttribute("aria-label", `quantity ${line.qty}`);
+    li.append(photo, element("span", "words", line.name), qty);
+    list.append(li);
+  }
+  card.append(head, list);
+  return card;
+}
+
+function renderHistory() {
+  const all = visits();
+  $("visits").replaceChildren(...all.map(visitCard));
+  $("history-empty").textContent = all.length ? ""
+    : !historyLoaded ? "Loading your history…"
+    : "No grocery runs yet. Tap Got it as you shop, and each run shows up here.";
+}
+
 function row(item) {
   const li = element("li");
   li.dataset.id = item.id;
@@ -202,11 +373,7 @@ function row(item) {
   const toggle = element("button", "toggle", item.needed ? "Got it" : "Need it");
   toggle.dataset.key = "toggle";
   toggle.setAttribute("aria-label", `${item.needed ? "Got it" : "Need it"}: ${item.name}`);
-  toggle.onclick = () => {
-    db.update(item.id, { needed: !item.needed });
-    toast(`${item.name} moved to ${item.needed ? "not needed" : "needed"}`,
-      () => db.update(item.id, { needed: item.needed }));
-  };
+  toggle.onclick = () => (item.needed ? gotIt(item) : needIt(item));
   controls.append(toggle);
 
   if (item.needed) {
@@ -241,13 +408,22 @@ function render() {
       tab.type = "button";
       tab.dataset.store = name;
       tab.append(element("span", "count"));
-      tab.onclick = () => { store = name; render(); window.scrollTo(0, 0); };
+      tab.onclick = () => { store = name; view = "list"; render(); window.scrollTo(0, 0); };
       $("stores").append(tab);
     }
+    const past = element("button", "past");
+    past.type = "button";
+    past.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4M3.5 3.5v4.9h4.9M12 7.5V12l3 2"/></svg>History';
+    past.onclick = () => { view = "history"; db.openHistory(); render(); window.scrollTo(0, 0); };
+    $("stores").append(past);
   }
-  for (const tab of $("stores").children) {
+  $("list-view").hidden = $("add-form").hidden = view !== "list";
+  $("history-view").hidden = view !== "history";
+  $("stores").querySelector(".past").setAttribute("aria-pressed", String(view === "history"));
+  if (view === "history") renderHistory();
+  for (const tab of $("stores").querySelectorAll("[data-store]")) {
     const count = items.filter((i) => i.needed && atStore(i, tab.dataset.store)).length;
-    tab.setAttribute("aria-pressed", String(tab.dataset.store === store));
+    tab.setAttribute("aria-pressed", String(view === "list" && tab.dataset.store === store));
     tab.querySelector(".count").textContent = count || "";
   }
 
@@ -302,10 +478,13 @@ $("add-form").addEventListener("submit", (event) => {
   $("add-name").value = "";
   const existing = items.find((i) => same(i.name, name));
   if (existing) {
-    const changes = { needed: true };
-    if (!atStore(existing, store)) changes.stores = [...existing.stores, store];
-    db.update(existing.id, changes);
-    toast(existing.needed ? `${existing.name} is already on the list` : `${existing.name} moved to needed`);
+    const more = atStore(existing, store) ? {} : { stores: [...existing.stores, store] };
+    if (existing.needed) {
+      if (more.stores) db.update(existing.id, more);
+      toast(`${existing.name} is already on the list`);
+    } else {
+      needIt(existing, more);
+    }
   } else {
     db.put(db.newId(), {
       name, note: "", qty: 1, stores: store === "All" ? [] : [store], needed: true, photo: "",

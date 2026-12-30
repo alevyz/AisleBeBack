@@ -69,6 +69,22 @@ h2 { font-size: 1.25rem; margin: 0; }
 #stores:has(.logo) button:not(:has(.logo)) { min-height: 3.5rem; border-radius: .9rem; }
 #stores .logo ~ .count { position: absolute; top: -.35rem; right: -.2rem; min-width: 1.35rem; margin: 0; padding: 0 .3rem; border-radius: 1rem; background: var(--badge); color: var(--on-badge); font-size: .875rem; line-height: 1.35rem; }
 #stores button[aria-pressed="true"] .logo ~ .count { color: var(--on-badge); }
+/* History */
+#stores .past { font-size: .6875rem; font-weight: 600; }
+#stores .past svg { display: block; width: 1.5rem; height: 1.5rem; margin: 0 auto .1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#stores:has(.logo) .past { flex: 1 1 3rem; padding: 0; }
+#history-view { padding-top: 1rem; }
+.visit { margin-top: 1.25rem; padding: 1rem 1rem .25rem; background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; }
+.visit-head { display: flex; align-items: center; gap: .75rem; }
+.visit-head .words { flex: 1; }
+.visit-head .logo { width: 2.5rem; height: 2.5rem; border-radius: .55rem; flex: none; }
+h3 { margin: 0; font-size: 1.0625rem; }
+.visit li { grid-template-columns: auto 1fr auto; padding: .5rem 0; }
+.visit li:last-child { border-bottom: 0; }
+.visit .photo { width: 2.5rem; height: 2.5rem; border-radius: .5rem; font-size: 1rem; }
+.qty { font-weight: 700; font-variant-numeric: tabular-nums; }
+select { font: inherit; color: var(--ink); min-height: 2.75rem; max-width: 9.5rem; padding: 0 .5rem; background: var(--page); border: 1px solid var(--soft); border-radius: .6rem; }
+
 .detail.where { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem; margin-top: .25rem; }
 .where .store-name:not(:last-child)::after { content: ","; }
 
