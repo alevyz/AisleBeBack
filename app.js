@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=13";
+import { firebaseConfig, logoKey } from "./config.js?v=14";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -429,25 +429,103 @@ $("photo-input").addEventListener("change", async (event) => {
   }
 });
 
-// Makes a small square copy, so photos load fast and use little space.
+// Makes a small square copy that shows the whole object. Plain background is
+// trimmed, the object is never cut, and small photos are never enlarged.
+const PHOTO_MAX = 480;  // largest saved size, in pixels
+const PHOTO_MIN = 336;  // enough pixels for the largest place a photo is shown
+
 async function shrink(file) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    const { box, color, trimmed } = findObject(img);
+    const longest = Math.max(box.w, box.h);
+    const fill = trimmed ? 0.88 : 1; // a little space keeps objects clear of the rounded corners
+    const side = Math.round(Math.min(PHOTO_MAX, Math.max(PHOTO_MIN, longest / fill)));
+    const scale = Math.min(1, (side * fill) / longest); // never above 1, so never enlarged
+    // Whole pixels, so no faint line shows around the photo.
+    const w = Math.max(1, Math.floor(box.w * scale));
+    const h = Math.max(1, Math.floor(box.h * scale));
+    const x = Math.floor((side - w) / 2);
+    const y = Math.floor((side - h) / 2);
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = Math.min(360, side);
+    canvas.width = canvas.height = side;
     const pen = canvas.getContext("2d");
-    pen.fillStyle = "#fff";
-    pen.fillRect(0, 0, canvas.width, canvas.height);
-    pen.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side,
-      0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.75);
+    pen.imageSmoothingQuality = "high";
+    pen.fillStyle = color;
+    pen.fillRect(0, 0, side, side);
+    pen.fillStyle = "#fff"; // shows through see-through photos
+    pen.fillRect(x, y, w, h);
+    pen.drawImage(img, box.x, box.y, box.w, box.h, x, y, w, h);
+    return canvas.toDataURL("image/jpeg", 0.8);
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+// Finds the background color at the photo's edges, then moves each side inward
+// until it meets something that isn't background.
+function findObject(img) {
+  const W = img.naturalWidth;
+  const H = img.naturalHeight;
+  const zoom = Math.min(1, 500 / Math.max(W, H));
+  const w = Math.max(1, Math.round(W * zoom));
+  const h = Math.max(1, Math.round(H * zoom));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const pen = canvas.getContext("2d", { willReadFrequently: true });
+  pen.fillStyle = "#fff"; // shows through see-through photos
+  pen.fillRect(0, 0, w, h);
+  pen.drawImage(img, 0, 0, w, h);
+  const px = pen.getImageData(0, 0, w, h).data;
+
+  // The most common color along the edges is the background.
+  const groups = new Map();
+  const count = (x, y) => {
+    const p = (y * w + x) * 4;
+    const key = `${px[p] >> 4},${px[p + 1] >> 4},${px[p + 2] >> 4}`;
+    const g = groups.get(key) || [0, 0, 0, 0];
+    g[0] += 1; g[1] += px[p]; g[2] += px[p + 1]; g[3] += px[p + 2];
+    groups.set(key, g);
+  };
+  for (let x = 0; x < w; x++) { count(x, 0); count(x, h - 1); }
+  for (let y = 0; y < h; y++) { count(0, y); count(w - 1, y); }
+  const top = [...groups.values()].sort((a, b) => b[0] - a[0])[0];
+  const bg = [1, 2, 3].map((n) => Math.round(top[n] / top[0]));
+
+  const differs = (x, y) => {
+    const p = (y * w + x) * 4;
+    return Math.max(Math.abs(px[p] - bg[0]), Math.abs(px[p + 1] - bg[1]), Math.abs(px[p + 2] - bg[2])) > 14;
+  };
+  const plain = (length, test) => {
+    let found = 0;
+    for (let n = 0; n < length; n++) if (test(n) && ++found > length * 0.004) return false;
+    return true;
+  };
+  let left = 0, right = w, up = 0, down = h;
+  while (up < down && plain(w, (x) => differs(x, up))) up++;
+  while (down > up && plain(w, (x) => differs(x, down - 1))) down--;
+  while (left < right && plain(h, (y) => differs(left, y))) left++;
+  while (right > left && plain(h, (y) => differs(right - 1, y))) right--;
+  const color = `rgb(${bg.join(",")})`;
+  const whole = { box: { x: 0, y: 0, w: W, h: H }, color, trimmed: false };
+  if (up >= down || left >= right) return whole; // nothing stands out, so keep everything
+  if (!up && !left && right === w && down === h) return whole;
+
+  // Leave a small margin, so soft edges and shadows aren't clipped.
+  const gap = Math.ceil(Math.max(right - left, down - up) * 0.02) + 1;
+  left = Math.max(0, left - gap); up = Math.max(0, up - gap);
+  right = Math.min(w, right + gap); down = Math.min(h, down + gap);
+  const x = Math.floor(left / zoom);
+  const y = Math.floor(up / zoom);
+  return {
+    box: { x, y, w: Math.min(W, Math.ceil(right / zoom)) - x, h: Math.min(H, Math.ceil(down / zoom)) - y },
+    color,
+    trimmed: true,
+  };
 }
 
 // Leaves room for the store buttons, however many rows they take.
