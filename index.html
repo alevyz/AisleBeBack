@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon.png?v=11">
   <link rel="icon" href="icon.png?v=11">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=23">
+  <link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
   <noscript>This list needs JavaScript turned on.</noscript>
@@ -145,8 +145,20 @@
     </div>
   </dialog>
 
+  <!-- Asked before a nope goes back on the grocery list -->
+  <dialog id="return" role="alertdialog" aria-labelledby="return-title" aria-describedby="return-reason">
+    <div class="panel">
+      <h2 id="return-title"></h2>
+      <p id="return-reason"></p>
+      <div class="actions">
+        <button type="button" id="return-stop" class="primary">Keep as a nope</button>
+        <button type="button" id="return-go" class="plain">Move to Needed</button>
+      </div>
+    </div>
+  </dialog>
+
   <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
 
-  <script type="module" src="app.js?v=23"></script>
+  <script type="module" src="app.js?v=24"></script>
 </body>
 </html>

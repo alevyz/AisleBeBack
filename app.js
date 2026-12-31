@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=23";
+import { firebaseConfig, logoKey } from "./config.js?v=24";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -399,7 +399,10 @@ function receiveNopes(list) {
     name: String(n.name || "Unnamed"),
     note: String(n.reason || ""),
     photo: typeof n.photo === "string" && n.photo.startsWith("data:image/") ? n.photo : "",
-    stores: [],
+    // Kept from the grocery list, so they come back if the item does.
+    stores: Array.isArray(n.stores) ? n.stores : [],
+    groceryNote: String(n.groceryNote || ""),
+    at: Number(n.at) || 0,
   })).sort((a, b) => a.name.localeCompare(b.name));
   nopesLoaded = true;
   if (view === "nope") render();
@@ -415,6 +418,36 @@ function findNope(name) {
   return nopes.find((n) => plainWords(n.name) && typed.includes(` ${plainWords(n.name)} `));
 }
 
+const nopeData = (n) => ({
+  name: n.name, reason: n.note, photo: n.photo, stores: n.stores, groceryNote: n.groceryNote || "", at: n.at || Date.now(),
+});
+
+// Asks first, then takes the nope off this list and puts it back on Needed.
+let returning = null;
+function askToReturn(nope) {
+  returning = nope;
+  $("return-title").textContent = `Move ${nope.name} back to Needed?`;
+  $("return-reason").textContent = nope.note ? `You marked it as a Nope. Reason: ${nope.note}` : "You marked it as a Nope.";
+  $("return").showModal();
+}
+$("return-stop").onclick = () => $("return").close();
+$("return-go").onclick = () => {
+  const nope = returning;
+  const existing = items.find((i) => same(i.name, nope.name));
+  const { id, ...before } = existing || { id: db.newId() };
+  if (!existing) {
+    db.put(id, { name: nope.name, note: nope.groceryNote, qty: 1, stores: nope.stores, needed: true, photo: nope.photo });
+  } else if (!existing.needed) {
+    needIt(existing);
+  }
+  db.nopes.remove(nope.id);
+  $("return").close();
+  toast(`${nope.name} moved to needed`, () => {
+    if (existing) db.put(id, before); else db.remove(id);
+    db.nopes.put(nope.id, nopeData(nope));
+  });
+};
+
 function nopeRow(nope) {
   const li = element("li");
   li.dataset.id = nope.id;
@@ -429,7 +462,11 @@ function nopeRow(nope) {
   if (nope.note) words.append(element("span", "detail", nope.note));
   open.append(photo, words);
   open.onclick = () => openEditor(nope, "nope");
-  li.append(open);
+  const back = element("button", "toggle", "Need it");
+  back.dataset.key = "toggle";
+  back.setAttribute("aria-label", `Need it: ${nope.name}`);
+  back.onclick = () => askToReturn(nope);
+  li.append(open, back);
   return li;
 }
 
@@ -455,7 +492,10 @@ $("move-form").addEventListener("submit", (event) => {
   const { item, name, photo } = moving;
   const { id, ...data } = items.find((i) => i.id === item.id) || item;
   const nopeId = db.newId();
-  db.nopes.put(nopeId, { name, reason: event.target.elements.reason.value.trim(), photo, at: Date.now() });
+  db.nopes.put(nopeId, {
+    name, reason: event.target.elements.reason.value.trim(), photo,
+    stores: data.stores, groceryNote: data.note, at: Date.now(),
+  });
   db.remove(id);
   $("move").close();
   if ($("editor").open) $("editor").close();
@@ -754,6 +794,7 @@ onClickOutside($("editor"), leaveEditor);
 onClickOutside($("unsaved"), () => $("unsaved").close());
 onClickOutside($("move"), () => $("move").close());
 onClickOutside($("warn"), () => $("warn").close());
+onClickOutside($("return"), () => $("return").close());
 $("editor").addEventListener("cancel", (event) => {
   if (event.target !== $("editor")) return; // closing the photo picker also sends "cancel"
   event.preventDefault();
@@ -806,7 +847,7 @@ $("edit-delete").onclick = () => {
     db.nopes.remove(gone.id);
     $("editor").close();
     toast(`${gone.name} deleted from Nope`, () => {
-      db.nopes.put(gone.id, { name: gone.name, reason: gone.note, photo: gone.photo, at: Date.now() });
+      db.nopes.put(gone.id, nopeData(gone));
     });
     return;
   }

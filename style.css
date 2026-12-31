@@ -76,7 +76,7 @@ h2 { font-size: 1.25rem; margin: 0; }
 #history-view, #nope-view { padding-top: 1rem; }
 #nope-add { margin: 1rem 0 .25rem; }
 #nope-view .hint { margin-top: .25rem; }
-#nope-view li { grid-template-columns: 1fr; }
+#nope-view .toggle { background: none; color: var(--main); }
 .visit { margin-top: 1.25rem; padding: 1rem 1rem .25rem; background: var(--surface); border: 1px solid var(--line); border-radius: 1rem; }
 .visit-head { display: flex; align-items: center; gap: .75rem; }
 .visit-head .words { flex: 1; }
@@ -147,12 +147,12 @@ dialog::backdrop { background: rgb(13 26 49 / .55); }
   dialog[open] { align-items: center; }
   .panel { padding: 1.5rem; border-radius: 1.25rem; }
 }
-#unsaved[open], #move[open], #warn[open] { align-items: center; }
-#unsaved .panel, #move .panel, #warn .panel { width: min(calc(100% - 2rem), 25rem); padding: 1.25rem; border-radius: 1.25rem; overflow-wrap: anywhere; }
+#unsaved[open], #move[open], #warn[open], #return[open] { align-items: center; }
+#unsaved .panel, #move .panel, #warn .panel, #return .panel { width: min(calc(100% - 2rem), 25rem); padding: 1.25rem; border-radius: 1.25rem; overflow-wrap: anywhere; }
 .editor-head { min-height: 2.75rem; display: flex; justify-content: space-between; align-items: center; margin: -.6rem 0; }
 #edit-nope { margin-right: -.4rem; }
-#move p, #warn p { margin: .5rem 0 1rem; overflow-wrap: anywhere; }
-#unsaved .actions, #move .actions, #warn .actions { margin-top: 1rem; }
+#move p, #warn p, #return p { margin: .5rem 0 1rem; overflow-wrap: anywhere; }
+#unsaved .actions, #move .actions, #warn .actions, #return .actions { margin-top: 1rem; }
 .photo-row { display: flex; gap: 1rem; align-items: center; }
 #edit-photo { width: 7rem; height: 7rem; flex: none; font-size: 2.5rem; }
 .file-button { display: inline-grid; place-items: center; min-height: 2.75rem; padding: 0 1rem; border: 2px solid var(--main); border-radius: .6rem; color: var(--main); position: relative; }
