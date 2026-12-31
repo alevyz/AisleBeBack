@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=24";
+import { firebaseConfig, logoKey } from "./config.js?v=25";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -729,7 +729,7 @@ function openEditor(item, kind = "item") {
   $("note-label").textContent = isNope ? "Reason (optional)" : "Note";
   $("edit-form").elements.note.placeholder = isNope ? "Too sweet, went bad fast" : "Brand, size, ripeness";
   $("stores-group").hidden = $("edit-nope").hidden = isNope;
-  $("edit-delete").hidden = !item.id;
+  $("edit-leave").hidden = !item.id; // nothing to take off the list while adding
   $("edit-delete").textContent = isNope ? "Delete nope" : "Delete item";
   editPhoto = item.photo;
   const form = $("edit-form");

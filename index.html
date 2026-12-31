@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon.png?v=11">
   <link rel="icon" href="icon.png?v=11">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=24">
+  <link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
   <noscript>This list needs JavaScript turned on.</noscript>
@@ -78,10 +78,7 @@
   <!-- Edit an item -->
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="edit-form" class="panel">
-      <div class="editor-head">
-        <h2 id="editor-title">Edit item</h2>
-        <button type="button" id="edit-nope" class="plain">Move to Nope</button>
-      </div>
+      <h2 id="editor-title">Edit item</h2>
       <div class="photo-row">
         <div id="edit-photo" class="photo"></div>
         <div>
@@ -103,6 +100,10 @@
       <div class="actions">
         <button class="primary">Save</button>
         <button type="button" id="edit-cancel" class="plain">Cancel</button>
+      </div>
+      <!-- Ways to take it off the list, kept apart from Save and Cancel -->
+      <div id="edit-leave">
+        <button type="button" id="edit-nope" class="plain"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.7"/><path d="M9 9.8h.01M15 9.8h.01M8.6 16.2a4.3 4.3 0 0 1 6.8 0"/></svg>Move to Nope</button>
         <button type="button" id="edit-delete" class="plain danger">Delete item</button>
       </div>
     </form>
@@ -159,6 +160,6 @@
 
   <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
 
-  <script type="module" src="app.js?v=24"></script>
+  <script type="module" src="app.js?v=25"></script>
 </body>
 </html>
