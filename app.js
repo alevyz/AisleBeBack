@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=21";
+import { firebaseConfig, logoKey } from "./config.js?v=22";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -172,7 +172,7 @@ function receive(list) {
     qty: Math.max(1, Number(i.qty) || 1),
     stores: Array.isArray(i.stores) ? i.stores : [],
     needed: Boolean(i.needed),
-    gotAt: Number(i.gotAt) || 0,          // when "Got it" was last tapped
+    gotAt: Number(i.gotAt) || 0,          // when it last left Needed ("Got it" or "Remove")
     gotStore: String(i.gotStore || ""),   // and at which store
     logId: String(i.logId || ""),         // and its line in the history
     photo: typeof i.photo === "string" && i.photo.startsWith("data:image/") ? i.photo : "",
@@ -241,6 +241,15 @@ function gotIt(item) {
   toast(`${item.name} moved to not needed`, () => {
     db.update(item.id, { needed: true, gotAt: item.gotAt, gotStore: item.gotStore, logId: item.logId });
     db.log.remove(now.logId);
+  });
+}
+
+// Takes an item off Needed without buying it, so nothing goes in the history.
+// The quantity is kept for an hour, the same as after "Got it".
+function removeIt(item) {
+  db.update(item.id, { needed: false, gotAt: Date.now(), gotStore: "", logId: "" });
+  toast(`${item.name} removed from needed`, () => {
+    db.update(item.id, { needed: true, gotAt: item.gotAt, gotStore: item.gotStore, logId: item.logId });
   });
 }
 
@@ -392,6 +401,14 @@ function row(item) {
     controls.append(stepper);
   }
   li.append(open, controls);
+  if (item.needed) {
+    const remove = element("button", "remove", "Remove");
+    remove.type = "button";
+    remove.dataset.key = "remove";
+    remove.setAttribute("aria-label", `Remove ${item.name} from needed`);
+    remove.onclick = () => removeIt(item);
+    li.append(remove);
+  }
   return li;
 }
 
