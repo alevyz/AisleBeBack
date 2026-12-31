@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=22";
+import { firebaseConfig, logoKey } from "./config.js?v=23";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -15,10 +15,12 @@ const $ = (id) => document.getElementById(id);
 
 let items = [];        // every item, needed or not
 let store = "All";     // the selected store tab
-let view = "list";     // "list" or "history"
+let view = "list";     // "list", "history" or "nope"
 let history = [];      // every logged "Got it", newest first
 let historyLoaded = false;
-let historyProblem = "";
+let nopes = [];        // things not to buy
+let nopesLoaded = false;
+const problems = {};   // messages about parts that can't be saved
 let db = null;         // where items are saved (this phone, or shared)
 let loaded = false;
 
@@ -37,6 +39,19 @@ function localDatabase() {
     try { localStorage.setItem(LOG, JSON.stringify(list)); } catch {}
     receiveHistory(list);
   };
+  const NOPES = "groceries-practice-nopes";
+  const readNopes = () => {
+    try { return JSON.parse(localStorage.getItem(NOPES)) || []; } catch { return []; }
+  };
+  const writeNopes = (list) => {
+    try {
+      localStorage.setItem(NOPES, JSON.stringify(list));
+    } catch {
+      toast("This phone has no room for more photos. The change wasn't saved.");
+      return;
+    }
+    receiveNopes(list);
+  };
   const write = (list) => {
     try {
       localStorage.setItem(KEY, JSON.stringify(list));
@@ -47,7 +62,12 @@ function localDatabase() {
     receive(list);
   };
   return {
-    start: () => receive(read()),
+    start: () => { receiveNopes(readNopes()); receive(read()); },
+    nopes: {
+      put: (id, data) => writeNopes([...readNopes().filter((n) => n.id !== id), { id, ...data }]),
+      update: (id, changes) => writeNopes(readNopes().map((n) => (n.id === id ? { ...n, ...changes } : n))),
+      remove: (id) => writeNopes(readNopes().filter((n) => n.id !== id)),
+    },
     openHistory: () => receiveHistory(readLog()),
     log: {
       put: (id, data) => writeLog([...readLog().filter((e) => e.id !== id), { id, ...data }]),
@@ -77,15 +97,19 @@ async function startShared() {
   });
   const list = fs.collection(cloud, "items");
   const log = fs.collection(cloud, "history");
+  const nopeList = fs.collection(cloud, "nopes");
   const failed = (error) => toast(explain(error));
-  const logFailed = (error) => {
-    historyProblem = error && error.code === "permission-denied"
-      ? "Your grocery history isn't being saved yet. Update your Firebase rules to turn it on."
+  const partFailed = (part, name) => (error) => {
+    problems[part] = error && error.code === "permission-denied"
+      ? `${name} isn't being saved yet. Update your Firebase rules to turn it on.`
       : explain(error);
-    notice(historyProblem);
+    showProblems();
   };
+  const logFailed = partFailed("history", "Your grocery history");
+  const nopeFailed = partFailed("nopes", "Your Nope list");
   let stop = null;
   let stopHistory = null;
+  let stopNopes = null;
 
   db = {
     // Loads only when the History tab is first opened, to save on reads.
@@ -100,6 +124,11 @@ async function startShared() {
       update: (id, changes) => { fs.updateDoc(fs.doc(log, id), changes).catch(logFailed); },
       remove: (id) => { fs.deleteDoc(fs.doc(log, id)).catch(logFailed); },
     },
+    nopes: {
+      put: (id, data) => { fs.setDoc(fs.doc(nopeList, id), data).catch(nopeFailed); },
+      update: (id, changes) => { fs.updateDoc(fs.doc(nopeList, id), changes).catch(nopeFailed); },
+      remove: (id) => { fs.deleteDoc(fs.doc(nopeList, id)).catch(nopeFailed); },
+    },
     newId: () => fs.doc(list).id,
     put: (id, data) => { fs.setDoc(fs.doc(list, id), data).catch(failed); },
     update: (id, changes) => { fs.updateDoc(fs.doc(list, id), changes).catch(failed); },
@@ -108,15 +137,19 @@ async function startShared() {
 
   auth.onAuthStateChanged(session, (user) => {
     if (stop) { stop(); stop = null; }
+    if (stopNopes) { stopNopes(); stopNopes = null; }
     $("signin").hidden = Boolean(user);
     $("app").hidden = !user;
     $("signout").hidden = !user;
     if (!user) return;
     render();
     stop = fs.onSnapshot(list, (snapshot) => {
-      notice(historyProblem);
+      showProblems();
       receive(snapshot.docs.map((d) => ({ ...d.data(), id: d.id })));
     }, (error) => notice(explain(error)));
+    stopNopes = fs.onSnapshot(nopeList, (snapshot) => {
+      receiveNopes(snapshot.docs.map((d) => ({ ...d.data(), id: d.id })));
+    }, (error) => { nopesLoaded = true; nopeFailed(error); render(); });
   });
 
   $("signin-form").addEventListener("submit", async (event) => {
@@ -138,6 +171,7 @@ async function startShared() {
     if (!confirm("Sign out on this phone?")) return;
     if (stop) { stop(); stop = null; }
     if (stopHistory) { stopHistory(); stopHistory = null; }
+    if (stopNopes) { stopNopes(); stopNopes = null; }
     await auth.signOut(session);
     // Remove the copy of the list kept on this phone.
     try { await fs.terminate(cloud); await fs.clearIndexedDbPersistence(cloud); } catch {}
@@ -357,6 +391,89 @@ function renderHistory() {
     : "No grocery runs yet. Tap Got it as you shop, and each run shows up here.";
 }
 
+/* ---------- Nope ---------- */
+
+function receiveNopes(list) {
+  nopes = list.map((n) => ({
+    id: n.id,
+    name: String(n.name || "Unnamed"),
+    note: String(n.reason || ""),
+    photo: typeof n.photo === "string" && n.photo.startsWith("data:image/") ? n.photo : "",
+    stores: [],
+  })).sort((a, b) => a.name.localeCompare(b.name));
+  nopesLoaded = true;
+  if (view === "nope") render();
+}
+
+// Ignores capitals, accents, punctuation and a final "s", so "Mango Salsas" matches "mango salsa".
+const plainWords = (text) => text.normalize("NFD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase()
+  .split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((word) => (word.length > 3 ? word.replace(/s$/, "") : word)).join(" ");
+
+// Matches the nope itself, or a longer name that contains it ("Mango salsa large").
+function findNope(name) {
+  const typed = ` ${plainWords(name)} `;
+  return nopes.find((n) => plainWords(n.name) && typed.includes(` ${plainWords(n.name)} `));
+}
+
+function nopeRow(nope) {
+  const li = element("li");
+  li.dataset.id = nope.id;
+  const open = element("button", "open");
+  open.type = "button";
+  open.dataset.key = "open";
+  open.setAttribute("aria-label", `Edit ${nope.name}${nope.note ? `, ${nope.note}` : ""}`);
+  const photo = element("span", "photo");
+  fillPhoto(photo, nope.name, nope.photo);
+  const words = element("span", "words");
+  words.append(element("span", "name", nope.name));
+  if (nope.note) words.append(element("span", "detail", nope.note));
+  open.append(photo, words);
+  open.onclick = () => openEditor(nope, "nope");
+  li.append(open);
+  return li;
+}
+
+function renderNopes() {
+  $("nopes").replaceChildren(...nopes.map(nopeRow));
+  $("nope-empty").textContent = nopes.length ? ""
+    : !nopesLoaded ? "Loading your list…"
+    : "Nothing here yet. Add a nope, or open a grocery item and choose Move to Nope.";
+}
+
+$("nope-add").onclick = () => openEditor({ id: "", name: "", note: "", photo: "", stores: [] }, "nope");
+
+// Asks first, then takes the item off the grocery list and adds it to Nope.
+let moving = null;
+function askToMove(item, name, photo, reason = "") {
+  moving = { item, name, photo };
+  $("move-title").textContent = `Move ${name} to Nope?`;
+  $("move-form").elements.reason.value = reason;
+  $("move").showModal();
+}
+$("move-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const { item, name, photo } = moving;
+  const { id, ...data } = items.find((i) => i.id === item.id) || item;
+  const nopeId = db.newId();
+  db.nopes.put(nopeId, { name, reason: event.target.elements.reason.value.trim(), photo, at: Date.now() });
+  db.remove(id);
+  $("move").close();
+  if ($("editor").open) $("editor").close();
+  toast(`${name} moved to Nope`, () => { db.put(id, data); db.nopes.remove(nopeId); });
+});
+$("move-cancel").onclick = () => $("move").close();
+
+// Warns before a nope goes on the grocery list.
+let addAnyway = null;
+function warnAbout(nope, add) {
+  addAnyway = add;
+  $("warn-title").textContent = `${nope.name} is a Nope`;
+  $("warn-reason").textContent = nope.note ? `Reason: ${nope.note}` : "You marked this as something to avoid.";
+  $("warn").showModal();
+}
+$("warn-stop").onclick = () => { $("warn").close(); $("add-name").value = ""; render(); };
+$("warn-add").onclick = () => { $("warn").close(); addAnyway(); };
+
 function row(item) {
   const li = element("li");
   li.dataset.id = item.id;
@@ -433,9 +550,18 @@ function render() {
     past.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4M3.5 3.5v4.9h4.9M12 7.5V12l3 2"/></svg>History';
     past.onclick = () => { view = "history"; db.openHistory(); render(); window.scrollTo(0, 0); };
     $("stores").append(past);
+    const nope = element("button", "past");
+    nope.type = "button";
+    nope.id = "nope-tab";
+    nope.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.7"/><path d="M9 9.8h.01M15 9.8h.01M8.6 16.2a4.3 4.3 0 0 1 6.8 0"/></svg>Nope';
+    nope.onclick = () => { view = "nope"; render(); window.scrollTo(0, 0); };
+    $("stores").append(nope);
   }
   $("list-view").hidden = $("add-form").hidden = view !== "list";
   $("history-view").hidden = view !== "history";
+  $("nope-view").hidden = view !== "nope";
+  $("nope-tab").setAttribute("aria-pressed", String(view === "nope"));
+  if (view === "nope") renderNopes();
   $("stores").querySelector(".past").setAttribute("aria-pressed", String(view === "history"));
   if (view === "history") renderHistory();
   for (const tab of $("stores").querySelectorAll("[data-store]")) {
@@ -473,6 +599,10 @@ function notice(text) {
   $("notice").hidden = !text;
 }
 
+function showProblems() {
+  notice(Object.values(problems).join(" "));
+}
+
 let toastTimer;
 function toast(text, undo) {
   const box = $("toast");
@@ -492,6 +622,12 @@ $("add-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const name = $("add-name").value.trim();
   if (!name) { $("add-name").focus(); return; }
+  const nope = items.some((i) => same(i.name, name)) ? null : findNope(name);
+  if (nope) warnAbout(nope, () => addItem(name));
+  else addItem(name);
+});
+
+function addItem(name) {
   $("add-name").value = "";
   const existing = items.find((i) => same(i.name, name));
   if (existing) {
@@ -508,11 +644,12 @@ $("add-form").addEventListener("submit", (event) => {
     });
   }
   render();
-});
+}
 
 /* ---------- Editing ---------- */
 
 let editing = null;
+let editKind = "item";  // "item" or "nope": both use the same window
 let editStart = "";   // the form as it was when the window opened
 let editPhoto = "";
 
@@ -544,8 +681,16 @@ function showEditPhoto() {
   $("photo-remove").hidden = !editPhoto;
 }
 
-function openEditor(item) {
+function openEditor(item, kind = "item") {
   editing = item;
+  editKind = kind;
+  const isNope = kind === "nope";
+  $("editor-title").textContent = !isNope ? "Edit item" : item.id ? "Edit nope" : "Add a nope";
+  $("note-label").textContent = isNope ? "Reason (optional)" : "Note";
+  $("edit-form").elements.note.placeholder = isNope ? "Too sweet, went bad fast" : "Brand, size, ripeness";
+  $("stores-group").hidden = $("edit-nope").hidden = isNope;
+  $("edit-delete").hidden = !item.id;
+  $("edit-delete").textContent = isNope ? "Delete nope" : "Delete item";
   editPhoto = item.photo;
   const form = $("edit-form");
   form.elements.name.value = item.name;
@@ -571,7 +716,7 @@ function formState() {
 // Clicking outside or pressing Esc closes the window. Unsaved changes get a question first.
 function leaveEditor() {
   if (formState() === editStart) { $("editor").close(); return; }
-  $("unsaved-title").textContent = `Save changes to ${editing.name}?`;
+  $("unsaved-title").textContent = editing.id ? `Save changes to ${editing.name}?` : "Save this nope?";
   $("unsaved").showModal();
 }
 
@@ -607,6 +752,8 @@ function onClickOutside(box, action) {
 
 onClickOutside($("editor"), leaveEditor);
 onClickOutside($("unsaved"), () => $("unsaved").close());
+onClickOutside($("move"), () => $("move").close());
+onClickOutside($("warn"), () => $("warn").close());
 $("editor").addEventListener("cancel", (event) => {
   if (event.target !== $("editor")) return; // closing the photo picker also sends "cancel"
   event.preventDefault();
@@ -620,7 +767,8 @@ $("edit-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.target;
   const name = form.elements.name.value.trim();
-  if (!name) { $("edit-error").textContent = "Give the item a name."; return; }
+  if (!name) { $("edit-error").textContent = `Give the ${editKind} a name.`; return; }
+  if (editKind === "nope") { saveNope(name, form.elements.note.value.trim()); return; }
   db.update(editing.id, {
     name,
     note: form.elements.note.value.trim(),
@@ -629,8 +777,39 @@ $("edit-form").addEventListener("submit", (event) => {
   });
   $("editor").close();
 });
+function saveNope(name, reason) {
+  if (nopes.some((n) => n.id !== editing.id && same(n.name, name))) {
+    $("edit-error").textContent = `${name} is already on the Nope list.`;
+    return;
+  }
+  if (editing.id) {
+    db.nopes.update(editing.id, { name, reason, photo: editPhoto });
+  } else {
+    const grocery = items.find((i) => same(i.name, name));
+    if (grocery) { askToMove(grocery, name, editPhoto || grocery.photo, reason); return; }
+    db.nopes.put(db.newId(), { name, reason, photo: editPhoto, at: Date.now() });
+    toast(`${name} added to Nope`);
+  }
+  $("editor").close();
+}
+
+$("edit-nope").onclick = () => {
+  const name = $("edit-form").elements.name.value.trim();
+  if (!name) { $("edit-error").textContent = "Give the item a name."; return; }
+  askToMove(editing, name, editPhoto);
+};
+
 $("edit-cancel").onclick = () => $("editor").close();
 $("edit-delete").onclick = () => {
+  if (editKind === "nope") {
+    const gone = editing;
+    db.nopes.remove(gone.id);
+    $("editor").close();
+    toast(`${gone.name} deleted from Nope`, () => {
+      db.nopes.put(gone.id, { name: gone.name, reason: gone.note, photo: gone.photo, at: Date.now() });
+    });
+    return;
+  }
   const { id, ...data } = items.find((i) => i.id === editing.id) || editing;
   db.remove(id);
   $("editor").close();

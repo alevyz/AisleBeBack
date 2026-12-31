@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon.png?v=11">
   <link rel="icon" href="icon.png?v=11">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
   <noscript>This list needs JavaScript turned on.</noscript>
@@ -63,6 +63,14 @@
       <p id="history-empty" class="empty"></p>
       <div id="visits"></div>
     </main>
+    <!-- Things not to buy -->
+    <main id="nope-view" hidden>
+      <h2>Nope</h2>
+      <p class="hint">Things we tried and disliked, and things to avoid.</p>
+      <button type="button" id="nope-add" class="primary">Add a nope</button>
+      <ul id="nopes"></ul>
+      <p id="nope-empty" class="empty"></p>
+    </main>
     <!-- Store buttons, fixed to the bottom of the screen -->
     <nav id="stores" aria-label="Stores"></nav>
   </div>
@@ -70,7 +78,10 @@
   <!-- Edit an item -->
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="edit-form" class="panel">
-      <h2 id="editor-title">Edit item</h2>
+      <div class="editor-head">
+        <h2 id="editor-title">Edit item</h2>
+        <button type="button" id="edit-nope" class="plain">Move to Nope</button>
+      </div>
       <div class="photo-row">
         <div id="edit-photo" class="photo"></div>
         <div>
@@ -79,8 +90,8 @@
         </div>
       </div>
       <label>Name <input name="name" required maxlength="80" autocomplete="off"></label>
-      <label>Note <input name="note" maxlength="200" autocomplete="off" placeholder="Brand, size, ripeness"></label>
-      <div role="group" aria-labelledby="stores-title">
+      <label><span id="note-label">Note</span> <input name="note" maxlength="200" autocomplete="off" placeholder="Brand, size, ripeness"></label>
+      <div role="group" id="stores-group" aria-labelledby="stores-title">
         <div class="stores-row">
           <span id="stores-title">Stores</span>
           <button type="button" id="stores-all" class="plain">Select all</button>
@@ -109,8 +120,33 @@
     </div>
   </dialog>
 
+  <!-- Asked before an item moves from the grocery list to Nope -->
+  <dialog id="move" aria-labelledby="move-title">
+    <form id="move-form" class="panel">
+      <h2 id="move-title">Move to Nope?</h2>
+      <p>It comes off your grocery list. Past purchases stay in History.</p>
+      <label>Reason (optional) <input name="reason" maxlength="200" autocomplete="off" placeholder="Too sweet, went bad fast"></label>
+      <div class="actions">
+        <button class="primary">Move to Nope</button>
+        <button type="button" id="move-cancel" class="plain">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Shown when adding something to the groceries that is on the Nope list -->
+  <dialog id="warn" role="alertdialog" aria-labelledby="warn-title" aria-describedby="warn-reason">
+    <div class="panel">
+      <h2 id="warn-title"></h2>
+      <p id="warn-reason"></p>
+      <div class="actions">
+        <button type="button" id="warn-stop" class="primary">Don't add</button>
+        <button type="button" id="warn-add" class="plain">Add anyway</button>
+      </div>
+    </div>
+  </dialog>
+
   <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
 
-  <script type="module" src="app.js?v=22"></script>
+  <script type="module" src="app.js?v=23"></script>
 </body>
 </html>

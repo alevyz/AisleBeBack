@@ -15,6 +15,6 @@ A shared grocery list for two people, made for iPhone.
 | `manifest.webmanifest` | Name and icon for the Home Screen |
 | `icon.svg`, `icon.png` | App icon: the original drawing and the version phones use |
 
-The list (`items`) and past grocery runs (`history`) are stored in Firebase, not here. Only the accounts named in the Firebase rules can open it.
+The list (`items`), past grocery runs (`history`) and things not to buy (`nopes`) are stored in Firebase, not here. Only the accounts named in the Firebase rules can open it.
 
 After changing `style.css`, `app.js` or `config.js`, raise the `?v=` numbers in `index.html` and `app.js` so phones load the new version.
