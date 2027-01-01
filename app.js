@@ -1,5 +1,5 @@
-import { firebaseConfig, logoKey } from "./config.js?v=36";
-import { TYPES, guessType } from "./types.js?v=36";
+import { firebaseConfig, logoKey } from "./config.js?v=37";
+import { TYPES, guessType } from "./types.js?v=37";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo. A name ending in .png is a
@@ -24,7 +24,7 @@ const $ = (id) => document.getElementById(id);
 let items = [];        // every item, needed or not
 let store = "All";     // the selected store tab
 let typeShown = "";     // the product type being shown, or "" for all
-const openTypes = new Set(); // the groups unfolded in Not needed
+const openTypes = new Set(); // the groups unfolded in Our usuals
 let view = "list";     // "list", "history" or "nope"
 let history = [];      // past grocery runs, newest first
 let historyLoaded = false;
@@ -384,7 +384,7 @@ function askWhere(list) {
 }
 $("which-cancel").onclick = () => $("which").close();
 
-// Logs one cart as a run, then moves its items to Not needed. Other carts stay open.
+// Logs one cart as a run, then moves its items to Our usuals. Other carts stay open.
 function checkOut(list, from) {
   const at = Date.now();
   const id = db.newId();
@@ -724,7 +724,7 @@ function returnNope(needed) {
   }
   db.nopes.remove(nope.id);
   $("return").close();
-  toast(`${nope.name} moved to ${needed ? "needed" : "not needed"}`, () => {
+  toast(`${nope.name} moved to ${needed ? "needed" : "Our usuals"}`, () => {
     if (existing) db.put(id, before); else db.remove(id);
     db.nopes.put(nope.id, nopeData(nope));
   });
