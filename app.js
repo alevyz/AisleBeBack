@@ -1,9 +1,11 @@
-import { firebaseConfig, logoKey } from "./config.js?v=30";
+import { firebaseConfig, logoKey } from "./config.js?v=31";
 
 // Change this list to add or remove stores. They always show alphabetically.
-// Each store's web address is used to look up its logo.
+// Each store's web address is used to look up its logo. A name ending in .png is a
+// logo saved next to this file instead.
 const STORE_SITES = {
   "Berkeley Bowl": "berkeleybowl.com",
+  "Grand Lake": "grand-lake.png",
   "Safeway": "safeway.com",
   "Trader Joe's": "traderjoes.com",
   "Whole Foods": "wholefoodsmarket.com",
@@ -243,10 +245,11 @@ function fillPhoto(box, name, photo) {
 const noLogo = new Set();
 function storeLabel(name) {
   const site = STORE_SITES[name];
-  if (!logoKey || !site || noLogo.has(name)) return element("span", "store-name", name);
+  const ours = site?.endsWith(".png");
+  if (!site || (!logoKey && !ours) || noLogo.has(name)) return element("span", "store-name", name);
   const img = element("img", "logo");
   img.alt = name;
-  img.src = `https://img.logo.dev/${site}?token=${encodeURIComponent(logoKey)}&size=64&retina=true&format=webp&fallback=404`;
+  img.src = ours ? site : `https://img.logo.dev/${site}?token=${encodeURIComponent(logoKey)}&size=64&retina=true&format=webp&fallback=404`;
   img.onerror = () => {
     noLogo.add(name);
     img.replaceWith(element("span", "store-name", name));
@@ -852,24 +855,15 @@ function render() {
       tab.onclick = () => { store = name; view = "list"; render(); window.scrollTo(0, 0); };
       $("stores").append(tab);
     }
-    const past = element("button", "past");
-    past.type = "button";
-    past.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4M3.5 3.5v4.9h4.9M12 7.5V12l3 2"/></svg>History';
-    past.onclick = () => { view = "history"; db.openHistory(); render(); window.scrollTo(0, 0); };
-    $("stores").append(past);
-    const nope = element("button", "past");
-    nope.type = "button";
-    nope.id = "nope-tab";
-    nope.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.7"/><path d="M9 9.8h.01M15 9.8h.01M8.6 16.2a4.3 4.3 0 0 1 6.8 0"/></svg>Nope';
-    nope.onclick = () => { view = "nope"; render(); window.scrollTo(0, 0); };
-    $("stores").append(nope);
   }
   $("list-view").hidden = $("add-form").hidden = view !== "list";
   $("history-view").hidden = view !== "history";
   $("nope-view").hidden = view !== "nope";
-  $("nope-tab").setAttribute("aria-pressed", String(view === "nope"));
+  for (const name of ["list", "history", "nope"]) {
+    if (view === name) $(`go-${name}`).setAttribute("aria-current", "page");
+    else $(`go-${name}`).removeAttribute("aria-current");
+  }
   if (view === "nope") renderNopes();
-  $("stores").querySelector(".past").setAttribute("aria-pressed", String(view === "history"));
   if (view === "history") renderHistory();
   for (const tab of $("stores").querySelectorAll("[data-store]")) {
     const count = items.filter((i) => i.needed && atStore(i, tab.dataset.store)).length;
@@ -1285,9 +1279,32 @@ new ResizeObserver(() => {
 /* ---------- Light and dark ---------- */
 
 // The choice isn't saved on purpose: the app always starts in light mode.
+function showMenu(open) {
+  $("menu").hidden = $("menu-cover").hidden = !open;
+  $("menu-button").setAttribute("aria-expanded", String(open));
+}
+$("menu-button").onclick = () => showMenu($("menu").hidden);
+$("menu-cover").onclick = () => showMenu(false);
+$("menu").addEventListener("click", () => showMenu(false));
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || $("menu").hidden) return;
+  showMenu(false);
+  $("menu-button").focus();
+});
+
+// Groceries comes back to the store that was open before.
+function goTo(name) {
+  view = name;
+  if (name === "history") db.openHistory();
+  render();
+  window.scrollTo(0, 0);
+}
+for (const name of ["list", "history", "nope"]) $(`go-${name}`).onclick = () => goTo(name);
+for (const button of document.querySelectorAll(".back")) button.onclick = () => goTo("list");
+
 function setDark(dark) {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  $("theme").setAttribute("aria-pressed", String(dark));
+  $("theme-label").textContent = dark ? "Light mode" : "Dark mode";
   document.querySelector('meta[name="theme-color"]').content = dark ? "#0d1a31" : "#fdf6ec";
 }
 $("theme").onclick = () => setDark(document.documentElement.dataset.theme !== "dark");
