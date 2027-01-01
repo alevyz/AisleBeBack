@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=28";
+import { firebaseConfig, logoKey } from "./config.js?v=29";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -306,11 +306,12 @@ const fillStores = (select, chosen, blank) => select.replaceChildren(
 
 $("checkout").onclick = () => {
   const unknown = inCart().filter((i) => !i.gotStore);
-  if (!unknown.length) { checkOut(""); return; }
+  // When everything else came from one store, the rest did too. Otherwise, ask.
+  const known = [...new Set(inCart().map((i) => i.gotStore).filter(Boolean))];
+  if (!unknown.length || known.length === 1) { checkOut(known[0]); return; }
   const select = $("which-form").elements.store;
   fillStores(select, "", "Choose a store");
-  // A good first guess: the open tab, or the store the rest of the cart came from.
-  select.value = store !== "All" ? store : inCart().find((i) => i.gotStore)?.gotStore || "";
+  select.value = store !== "All" ? store : ""; // the open tab is a good first guess
   $("which-items").textContent = unknown.length === inCart().length ? "This sets the store for everything in the cart."
     : `For ${unknown.map((i) => i.name).join(", ")}.`;
   $("which").showModal();
@@ -336,7 +337,7 @@ function checkOut(otherwise) {
   for (const [from, run] of runs) db.log.put(run.id, { store: from, at, items: run.items });
   for (const item of bought) db.update(item.id, { needed: false, cart: false, gotAt: at });
   const count = `${bought.length} ${bought.length === 1 ? "item" : "items"}`;
-  toast(`${count} logged to History`, () => {
+  toast(`${count} logged to ${[...runs.keys()].sort().join(" and ")}`, () => {
     for (const run of runs.values()) db.log.remove(run.id);
     for (const item of bought) db.update(item.id, { needed: false, cart: true, gotAt: item.gotAt });
   });
