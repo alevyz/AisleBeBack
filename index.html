@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon.png?v=11">
   <link rel="icon" href="icon.png?v=11">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=26">
+  <link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
   <noscript>This list needs JavaScript turned on.</noscript>
@@ -98,14 +98,11 @@
         <p id="stores-hint" class="hint">Leave all unselected to show it at every store.</p>
       </div>
       <p id="edit-error" class="error" role="alert"></p>
-      <div class="actions">
-        <button class="primary">Save</button>
-        <button type="button" id="edit-cancel" class="plain">Cancel</button>
-      </div>
-      <!-- Ways to take it off the list, kept apart from Save and Cancel -->
-      <div id="edit-leave">
-        <button type="button" id="edit-nope" class="plain"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.7"/><path d="M9 9.8h.01M15 9.8h.01M8.6 16.2a4.3 4.3 0 0 1 6.8 0"/></svg>Move to Nope</button>
-        <button type="button" id="edit-delete" class="plain danger">Delete item</button>
+      <div id="edit-actions">
+        <button class="primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg>Save</button>
+        <button type="button" id="edit-cancel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>Cancel</button>
+        <button type="button" id="edit-nope" aria-label="Move to Nope"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.7"/><path d="M9 9.8h.01M15 9.8h.01M8.6 16.2a4.3 4.3 0 0 1 6.8 0"/></svg>Nope</button>
+        <button type="button" id="edit-delete" class="danger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.9 12.5h9.2L17.5 7M10.2 10.8v5M13.8 10.8v5"/></svg>Delete</button>
       </div>
     </form>
   </dialog>
@@ -162,6 +159,6 @@
 
   <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
 
-  <script type="module" src="app.js?v=26"></script>
+  <script type="module" src="app.js?v=27"></script>
 </body>
 </html>

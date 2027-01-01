@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=26";
+import { firebaseConfig, logoKey } from "./config.js?v=27";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -491,7 +491,7 @@ function renderNopes() {
   $("nopes").replaceChildren(...nopes.map(nopeRow));
   $("nope-empty").textContent = nopes.length ? ""
     : !nopesLoaded ? "Loading your list…"
-    : "Nothing here yet. Tap Add to Nope, or open a grocery item and choose Move to Nope.";
+    : "Nothing here yet. Tap Add to Nope, or open a grocery item and tap Nope.";
 }
 
 $("nope-add").onclick = () => openEditor({ id: "", name: "", reason: "", note: "", photo: "", stores: [] }, "nope");
@@ -753,8 +753,8 @@ function openEditor(item, kind = "item") {
   $("stores-hint").hidden = isNope;
   $("edit-form").elements.reason.value = item.reason || "";
   $("edit-nope").hidden = isNope;
-  $("edit-leave").hidden = !item.id; // nothing to take off the list while adding
-  $("edit-delete").textContent = isNope ? "Delete nope" : "Delete item";
+  $("edit-delete").hidden = !item.id; // nothing to delete while adding
+  $("edit-delete").setAttribute("aria-label", isNope ? "Delete nope" : "Delete item");
   editPhoto = item.photo;
   const form = $("edit-form");
   form.elements.name.value = item.name;
