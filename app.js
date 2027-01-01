@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=25";
+import { firebaseConfig, logoKey } from "./config.js?v=26";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -397,11 +397,10 @@ function receiveNopes(list) {
   nopes = list.map((n) => ({
     id: n.id,
     name: String(n.name || "Unnamed"),
-    note: String(n.reason || ""),
+    reason: String(n.reason || ""),
+    note: String(n.groceryNote || ""),
     photo: typeof n.photo === "string" && n.photo.startsWith("data:image/") ? n.photo : "",
-    // Kept from the grocery list, so they come back if the item does.
     stores: Array.isArray(n.stores) ? n.stores : [],
-    groceryNote: String(n.groceryNote || ""),
     at: Number(n.at) || 0,
   })).sort((a, b) => a.name.localeCompare(b.name));
   nopesLoaded = true;
@@ -419,34 +418,47 @@ function findNope(name) {
 }
 
 const nopeData = (n) => ({
-  name: n.name, reason: n.note, photo: n.photo, stores: n.stores, groceryNote: n.groceryNote || "", at: n.at || Date.now(),
+  name: n.name, reason: n.reason, photo: n.photo, stores: n.stores, groceryNote: n.note, at: n.at || Date.now(),
 });
 
-// Asks first, then takes the nope off this list and puts it back on Needed.
+// Photos, notes and stores follow an item everywhere. When both lists hold a copy,
+// the first one wins and the second fills in whatever is missing.
+const keepDetails = (first, second) => ({
+  photo: first.photo || second?.photo || "",
+  note: first.note || second?.note || "",
+  stores: first.stores.length ? first.stores : second?.stores || [],
+});
+
+// Shows the reason, then asks which grocery list the nope should go back to.
 let returning = null;
 function askToReturn(nope) {
   returning = nope;
-  $("return-title").textContent = `Move ${nope.name} back to Needed?`;
-  $("return-reason").textContent = nope.note ? `You marked it as a Nope. Reason: ${nope.note}` : "You marked it as a Nope.";
+  $("return-title").textContent = `Where should ${nope.name} go?`;
+  $("return-reason").textContent = nope.reason ? `You marked it as a Nope. Reason: ${nope.reason}` : "You marked it as a Nope.";
   $("return").showModal();
 }
-$("return-stop").onclick = () => $("return").close();
-$("return-go").onclick = () => {
+function returnNope(needed) {
   const nope = returning;
   const existing = items.find((i) => same(i.name, nope.name));
   const { id, ...before } = existing || { id: db.newId() };
-  if (!existing) {
-    db.put(id, { name: nope.name, note: nope.groceryNote, qty: 1, stores: nope.stores, needed: true, photo: nope.photo });
-  } else if (!existing.needed) {
-    needIt(existing);
+  if (existing) {
+    const fresh = needed && !existing.needed ? { qty: 1, logId: "" } : {};
+    db.update(id, { ...keepDetails(existing, nope), needed, ...fresh });
+  } else {
+    db.put(id, { name: nope.name, ...keepDetails(nope), qty: 1, needed });
   }
   db.nopes.remove(nope.id);
   $("return").close();
-  toast(`${nope.name} moved to needed`, () => {
+  toast(`${nope.name} moved to ${needed ? "needed" : "not needed"}`, () => {
     if (existing) db.put(id, before); else db.remove(id);
     db.nopes.put(nope.id, nopeData(nope));
   });
-};
+}
+$("return-needed").onclick = () => returnNope(true);
+$("return-other").onclick = () => returnNope(false);
+$("return-stop").onclick = () => $("return").close();
+
+const RETURN_LABEL = "Un-nope";
 
 function nopeRow(nope) {
   const li = element("li");
@@ -454,17 +466,22 @@ function nopeRow(nope) {
   const open = element("button", "open");
   open.type = "button";
   open.dataset.key = "open";
-  open.setAttribute("aria-label", `Edit ${nope.name}${nope.note ? `, ${nope.note}` : ""}`);
+  open.setAttribute("aria-label", `Edit ${nope.name}${nope.reason ? `, ${nope.reason}` : ""}`);
   const photo = element("span", "photo");
   fillPhoto(photo, nope.name, nope.photo);
   const words = element("span", "words");
   words.append(element("span", "name", nope.name));
-  if (nope.note) words.append(element("span", "detail", nope.note));
+  if (nope.reason) words.append(element("span", "detail", nope.reason));
+  if (nope.stores.length) {
+    const where = element("span", "detail where");
+    where.append(...[...nope.stores].sort().map(storeLabel));
+    words.append(where);
+  }
   open.append(photo, words);
   open.onclick = () => openEditor(nope, "nope");
-  const back = element("button", "toggle", "Need it");
+  const back = element("button", "toggle", RETURN_LABEL);
   back.dataset.key = "toggle";
-  back.setAttribute("aria-label", `Need it: ${nope.name}`);
+  back.setAttribute("aria-label", `${RETURN_LABEL}: ${nope.name}, move back to groceries`);
   back.onclick = () => askToReturn(nope);
   li.append(open, back);
   return li;
@@ -474,32 +491,35 @@ function renderNopes() {
   $("nopes").replaceChildren(...nopes.map(nopeRow));
   $("nope-empty").textContent = nopes.length ? ""
     : !nopesLoaded ? "Loading your list…"
-    : "Nothing here yet. Add a nope, or open a grocery item and choose Move to Nope.";
+    : "Nothing here yet. Tap Add to Nope, or open a grocery item and choose Move to Nope.";
 }
 
-$("nope-add").onclick = () => openEditor({ id: "", name: "", note: "", photo: "", stores: [] }, "nope");
+$("nope-add").onclick = () => openEditor({ id: "", name: "", reason: "", note: "", photo: "", stores: [] }, "nope");
 
 // Asks first, then takes the item off the grocery list and adds it to Nope.
 let moving = null;
-function askToMove(item, name, photo, reason = "") {
-  moving = { item, name, photo };
-  $("move-title").textContent = `Move ${name} to Nope?`;
-  $("move-form").elements.reason.value = reason;
+function askToMove(item, edits, reason = "") {
+  const already = nopes.find((n) => same(n.name, edits.name));
+  moving = { item, edits, already };
+  $("move-title").textContent = `Move ${edits.name} to Nope?`;
+  $("move-form").elements.reason.value = reason || already?.reason || "";
   $("move").showModal();
 }
 $("move-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  const { item, name, photo } = moving;
+  const { item, edits, already } = moving;
   const { id, ...data } = items.find((i) => i.id === item.id) || item;
-  const nopeId = db.newId();
-  db.nopes.put(nopeId, {
-    name, reason: event.target.elements.reason.value.trim(), photo,
-    stores: data.stores, groceryNote: data.note, at: Date.now(),
-  });
+  const nopeId = already ? already.id : db.newId(); // never two nopes with one name
+  db.nopes.put(nopeId, nopeData({
+    name: edits.name, reason: event.target.elements.reason.value.trim(), ...keepDetails(edits, already),
+  }));
   db.remove(id);
   $("move").close();
   if ($("editor").open) $("editor").close();
-  toast(`${name} moved to Nope`, () => { db.put(id, data); db.nopes.remove(nopeId); });
+  toast(`${edits.name} moved to Nope`, () => {
+    db.put(id, data);
+    if (already) db.nopes.put(nopeId, nopeData(already)); else db.nopes.remove(nopeId);
+  });
 });
 $("move-cancel").onclick = () => $("move").close();
 
@@ -508,7 +528,7 @@ let addAnyway = null;
 function warnAbout(nope, add) {
   addAnyway = add;
   $("warn-title").textContent = `${nope.name} is a Nope`;
-  $("warn-reason").textContent = nope.note ? `Reason: ${nope.note}` : "You marked this as something to avoid.";
+  $("warn-reason").textContent = nope.reason ? `Reason: ${nope.reason}` : "You marked this as something to avoid.";
   $("warn").showModal();
 }
 $("warn-stop").onclick = () => { $("warn").close(); $("add-name").value = ""; render(); };
@@ -663,11 +683,12 @@ $("add-form").addEventListener("submit", (event) => {
   const name = $("add-name").value.trim();
   if (!name) { $("add-name").focus(); return; }
   const nope = items.some((i) => same(i.name, name)) ? null : findNope(name);
-  if (nope) warnAbout(nope, () => addItem(name));
+  if (nope) warnAbout(nope, () => addItem(name, same(nope.name, name) ? nope : null));
   else addItem(name);
 });
 
-function addItem(name) {
+// A nope added anyway brings its photo, note and stores along.
+function addItem(name, nope = null) {
   $("add-name").value = "";
   const existing = items.find((i) => same(i.name, name));
   if (existing) {
@@ -680,7 +701,9 @@ function addItem(name) {
     }
   } else {
     db.put(db.newId(), {
-      name, note: "", qty: 1, stores: store === "All" ? [] : [store], needed: true, photo: "",
+      name, qty: 1, needed: true,
+      ...keepDetails({ photo: "", note: "", stores: store === "All" ? [] : [store] }, nope),
+      ...(nope?.stores.length && store !== "All" ? { stores: [...new Set([...nope.stores, store])] } : {}),
     });
   }
   render();
@@ -725,10 +748,11 @@ function openEditor(item, kind = "item") {
   editing = item;
   editKind = kind;
   const isNope = kind === "nope";
-  $("editor-title").textContent = !isNope ? "Edit item" : item.id ? "Edit nope" : "Add a nope";
-  $("note-label").textContent = isNope ? "Reason (optional)" : "Note";
-  $("edit-form").elements.note.placeholder = isNope ? "Too sweet, went bad fast" : "Brand, size, ripeness";
-  $("stores-group").hidden = $("edit-nope").hidden = isNope;
+  $("editor-title").textContent = !isNope ? "Edit item" : item.id ? "Edit nope" : "Add to Nope";
+  $("reason-field").hidden = !isNope;
+  $("stores-hint").hidden = isNope;
+  $("edit-form").elements.reason.value = item.reason || "";
+  $("edit-nope").hidden = isNope;
   $("edit-leave").hidden = !item.id; // nothing to take off the list while adding
   $("edit-delete").textContent = isNope ? "Delete nope" : "Delete item";
   editPhoto = item.photo;
@@ -748,6 +772,7 @@ function formState() {
   return JSON.stringify([
     form.elements.name.value.trim(),
     form.elements.note.value.trim(),
+    form.elements.reason.value.trim(),
     [...form.querySelectorAll('[name="stores"]:checked')].map((box) => box.value),
     editPhoto,
   ]);
@@ -809,27 +834,33 @@ $("edit-form").addEventListener("submit", (event) => {
   const form = event.target;
   const name = form.elements.name.value.trim();
   if (!name) { $("edit-error").textContent = `Give the ${editKind} a name.`; return; }
-  if (editKind === "nope") { saveNope(name, form.elements.note.value.trim()); return; }
-  db.update(editing.id, {
-    name,
-    note: form.elements.note.value.trim(),
-    stores: [...form.querySelectorAll('[name="stores"]:checked')].map((box) => box.value),
-    photo: editPhoto,
-  });
+  const edits = { name, ...formDetails() };
+  if (editKind === "nope") { saveNope(edits, form.elements.reason.value.trim()); return; }
+  db.update(editing.id, edits);
   $("editor").close();
 });
-function saveNope(name, reason) {
-  if (nopes.some((n) => n.id !== editing.id && same(n.name, name))) {
-    $("edit-error").textContent = `${name} is already on the Nope list.`;
+
+function formDetails() {
+  const form = $("edit-form");
+  return {
+    note: form.elements.note.value.trim(),
+    stores: storeBoxes().filter((box) => box.checked).map((box) => box.value),
+    photo: editPhoto,
+  };
+}
+
+function saveNope(edits, reason) {
+  if (nopes.some((n) => n.id !== editing.id && same(n.name, edits.name))) {
+    $("edit-error").textContent = `${edits.name} is already on the Nope list.`;
     return;
   }
   if (editing.id) {
-    db.nopes.update(editing.id, { name, reason, photo: editPhoto });
+    db.nopes.put(editing.id, nopeData({ ...editing, ...edits, reason }));
   } else {
-    const grocery = items.find((i) => same(i.name, name));
-    if (grocery) { askToMove(grocery, name, editPhoto || grocery.photo, reason); return; }
-    db.nopes.put(db.newId(), { name, reason, photo: editPhoto, at: Date.now() });
-    toast(`${name} added to Nope`);
+    const grocery = items.find((i) => same(i.name, edits.name));
+    if (grocery) { askToMove(grocery, { name: edits.name, ...keepDetails(edits, grocery) }, reason); return; }
+    db.nopes.put(db.newId(), nopeData({ ...edits, reason }));
+    toast(`${edits.name} added to Nope`);
   }
   $("editor").close();
 }
@@ -837,7 +868,7 @@ function saveNope(name, reason) {
 $("edit-nope").onclick = () => {
   const name = $("edit-form").elements.name.value.trim();
   if (!name) { $("edit-error").textContent = "Give the item a name."; return; }
-  askToMove(editing, name, editPhoto);
+  askToMove(editing, { name, ...formDetails() });
 };
 
 $("edit-cancel").onclick = () => $("editor").close();

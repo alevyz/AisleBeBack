@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon.png?v=11">
   <link rel="icon" href="icon.png?v=11">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
   <noscript>This list needs JavaScript turned on.</noscript>
@@ -67,7 +67,7 @@
     <main id="nope-view" hidden>
       <h2>Nope</h2>
       <p class="hint">Things we tried and disliked, and things to avoid.</p>
-      <button type="button" id="nope-add" class="primary">Add a nope</button>
+      <button type="button" id="nope-add" class="primary">Add to Nope</button>
       <ul id="nopes"></ul>
       <p id="nope-empty" class="empty"></p>
     </main>
@@ -87,14 +87,15 @@
         </div>
       </div>
       <label>Name <input name="name" required maxlength="80" autocomplete="off"></label>
-      <label><span id="note-label">Note</span> <input name="note" maxlength="200" autocomplete="off" placeholder="Brand, size, ripeness"></label>
+      <label id="reason-field" hidden>Reason (optional) <input name="reason" maxlength="200" autocomplete="off" placeholder="Too sweet, went bad fast"></label>
+      <label>Note <input name="note" maxlength="200" autocomplete="off" placeholder="Brand, size, ripeness"></label>
       <div role="group" id="stores-group" aria-labelledby="stores-title">
         <div class="stores-row">
           <span id="stores-title">Stores</span>
           <button type="button" id="stores-all" class="plain">Select all</button>
         </div>
         <div id="edit-stores"></div>
-        <p class="hint">Leave all unselected to show it at every store.</p>
+        <p id="stores-hint" class="hint">Leave all unselected to show it at every store.</p>
       </div>
       <p id="edit-error" class="error" role="alert"></p>
       <div class="actions">
@@ -152,14 +153,15 @@
       <h2 id="return-title"></h2>
       <p id="return-reason"></p>
       <div class="actions">
-        <button type="button" id="return-stop" class="primary">Keep as a nope</button>
-        <button type="button" id="return-go" class="plain">Move to Needed</button>
+        <button type="button" id="return-needed" class="primary">Needed</button>
+        <button type="button" id="return-other" class="primary">Not needed</button>
+        <button type="button" id="return-stop" class="plain">Keep in Nope</button>
       </div>
     </div>
   </dialog>
 
   <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
 
-  <script type="module" src="app.js?v=25"></script>
+  <script type="module" src="app.js?v=26"></script>
 </body>
 </html>
