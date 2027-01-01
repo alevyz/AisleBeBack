@@ -1,16 +1,21 @@
-import { firebaseConfig, logoKey } from "./config.js?v=31";
+import { firebaseConfig, logoKey } from "./config.js?v=33";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo. A name ending in .png is a
 // logo saved next to this file instead.
 const STORE_SITES = {
   "Berkeley Bowl": "berkeleybowl.com",
-  "Grand Lake": "grand-lake.png",
+  "Farmers Market": "grand-lake.png",
   "Safeway": "safeway.com",
   "Trader Joe's": "traderjoes.com",
   "Whole Foods": "wholefoodsmarket.com",
 };
 const STORES = Object.keys(STORE_SITES).sort();
+
+// Stores that were renamed, so anything saved under the old name still counts.
+const RENAMED = { "Grand Lake": "Farmers Market" };
+const storeNow = (name) => RENAMED[name] || String(name || "");
+const storesNow = (list) => (Array.isArray(list) ? [...new Set(list.map(storeNow))] : []);
 
 const FIREBASE = "https://www.gstatic.com/firebasejs/13.5.1";
 const $ = (id) => document.getElementById(id);
@@ -206,11 +211,11 @@ function receive(list) {
     name: String(i.name || "Unnamed item"),
     note: String(i.note || ""),
     qty: Math.max(1, Number(i.qty) || 1),
-    stores: Array.isArray(i.stores) ? i.stores : [],
+    stores: storesNow(i.stores),
     needed: Boolean(i.needed),
     cart: Boolean(i.cart) && !i.needed,   // picked up, but not checked out yet
     gotAt: Number(i.gotAt) || 0,          // when it was last picked up, checked out or removed
-    gotStore: String(i.gotStore || ""),   // and at which store ("" until it's known)
+    gotStore: storeNow(i.gotStore),   // and at which store ("" until it's known)
     gotBy: String(i.gotBy || ""),         // and on which phone
     photo: typeof i.photo === "string" && i.photo.startsWith("data:image/") ? i.photo : "",
   }));
@@ -441,7 +446,7 @@ function receiveHistory(list) {
   const latest = new Map();
   for (const doc of [...list].sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))) {
     const at = Number(doc.at) || 0;
-    const from = String(doc.store || "");
+    const from = storeNow(doc.store);
     if (Array.isArray(doc.items)) {
       runs.push({ key: doc.id, docs: [doc], store: from, at, lines: doc.items.map(oneLine) });
       continue;
@@ -644,7 +649,7 @@ function receiveNopes(list) {
     reason: String(n.reason || ""),
     note: String(n.groceryNote || ""),
     photo: typeof n.photo === "string" && n.photo.startsWith("data:image/") ? n.photo : "",
-    stores: Array.isArray(n.stores) ? n.stores : [],
+    stores: storesNow(n.stores),
     at: Number(n.at) || 0,
   })).sort((a, b) => a.name.localeCompare(b.name));
   nopesLoaded = true;
