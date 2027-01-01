@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon.png?v=11">
   <link rel="icon" href="icon.png?v=11">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=27">
+  <link rel="stylesheet" href="style.css?v=28">
 </head>
 <body>
   <noscript>This list needs JavaScript turned on.</noscript>
@@ -51,6 +51,13 @@
         <h2 id="needed-title">Needed <span id="needed-count"></span></h2>
         <ul id="needed"></ul>
         <p id="needed-empty" class="empty"></p>
+      </section>
+      <section id="cart-section" aria-labelledby="cart-title" hidden>
+        <div class="section-head">
+          <h2 id="cart-title">In the cart <span id="cart-count"></span></h2>
+          <button type="button" id="checkout" class="primary">Check out</button>
+        </div>
+        <ul id="cart"></ul>
       </section>
       <section id="other-section" aria-labelledby="other-title">
         <h2 id="other-title">Not needed</h2>
@@ -119,6 +126,51 @@
     </div>
   </dialog>
 
+  <!-- Asked at check out when the store isn't known -->
+  <dialog id="which" aria-labelledby="which-title">
+    <form id="which-form" class="panel">
+      <h2 id="which-title">Where did you shop?</h2>
+      <p id="which-items"></p>
+      <label>Store <select name="store" required></select></label>
+      <div class="actions">
+        <button class="primary">Check out</button>
+        <button type="button" id="which-cancel" class="plain">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Edit a past grocery run -->
+  <dialog id="run-editor" aria-labelledby="run-title">
+    <form id="run-form" class="panel" novalidate>
+      <h2 id="run-title">Edit run</h2>
+      <p id="run-when" class="hint"></p>
+      <label>Store <select name="store"></select></label>
+      <div role="group" aria-labelledby="run-items-title">
+        <span id="run-items-title" class="group-title">Items</span>
+        <div id="run-lines"></div>
+        <button type="button" id="run-add" class="plain">Add an item</button>
+      </div>
+      <datalist id="item-names"></datalist>
+      <p id="run-error" class="error" role="alert"></p>
+      <div class="actions">
+        <button class="primary">Save</button>
+        <button type="button" id="run-cancel" class="plain">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Asked before a past grocery run is deleted -->
+  <dialog id="drop" role="alertdialog" aria-labelledby="drop-title" aria-describedby="drop-what">
+    <div class="panel">
+      <h2 id="drop-title">Delete this run?</h2>
+      <p id="drop-what"></p>
+      <div class="actions">
+        <button type="button" id="drop-go" class="primary danger-fill">Delete</button>
+        <button type="button" id="drop-cancel" class="plain">Keep it</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Asked before an item moves from the grocery list to Nope -->
   <dialog id="move" aria-labelledby="move-title">
     <form id="move-form" class="panel">
@@ -159,6 +211,6 @@
 
   <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
 
-  <script type="module" src="app.js?v=27"></script>
+  <script type="module" src="app.js?v=28"></script>
 </body>
 </html>

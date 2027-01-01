@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=27";
+import { firebaseConfig, logoKey } from "./config.js?v=28";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -16,7 +16,7 @@ const $ = (id) => document.getElementById(id);
 let items = [];        // every item, needed or not
 let store = "All";     // the selected store tab
 let view = "list";     // "list", "history" or "nope"
-let history = [];      // every logged "Got it", newest first
+let history = [];      // past grocery runs, newest first
 let historyLoaded = false;
 let nopes = [];        // things not to buy
 let nopesLoaded = false;
@@ -206,9 +206,9 @@ function receive(list) {
     qty: Math.max(1, Number(i.qty) || 1),
     stores: Array.isArray(i.stores) ? i.stores : [],
     needed: Boolean(i.needed),
-    gotAt: Number(i.gotAt) || 0,          // when it last left Needed ("Got it" or "Remove")
+    cart: Boolean(i.cart) && !i.needed,   // picked up, but not checked out yet
+    gotAt: Number(i.gotAt) || 0,          // when it was last picked up, checked out or removed
     gotStore: String(i.gotStore || ""),   // and at which store
-    logId: String(i.logId || ""),         // and its line in the history
     photo: typeof i.photo === "string" && i.photo.startsWith("data:image/") ? i.photo : "",
   }));
   loaded = true;
@@ -264,71 +264,117 @@ function whereBought(item) {
   return item.stores.length === 1 ? item.stores[0] : "";
 }
 
-const logLine = (item) => ({
-  itemId: item.id, name: item.name, qty: item.qty, store: item.gotStore, at: item.gotAt,
-});
+const inCart = () => items.filter((i) => i.cart);
 
+// "Got it" puts an item in the cart. Nothing goes in the history until check out.
 function gotIt(item) {
-  const now = { gotAt: Date.now(), gotStore: whereBought(item), logId: db.newId() };
-  db.update(item.id, { needed: false, ...now });
-  db.log.put(now.logId, logLine({ ...item, ...now }));
-  toast(`${item.name} moved to not needed`, () => {
-    db.update(item.id, { needed: true, gotAt: item.gotAt, gotStore: item.gotStore, logId: item.logId });
-    db.log.remove(now.logId);
+  db.update(item.id, { needed: false, cart: true, gotAt: Date.now(), gotStore: whereBought(item) });
+  toast(`${item.name} is in the cart`, () => {
+    db.update(item.id, { needed: true, cart: false, gotAt: item.gotAt, gotStore: item.gotStore });
   });
+}
+
+function putBack(item) {
+  db.update(item.id, { needed: true, cart: false });
+  toast(`${item.name} moved to needed`, () => db.update(item.id, { needed: false, cart: true }));
 }
 
 // Takes an item off Needed without buying it, so nothing goes in the history.
-// The quantity is kept for an hour, the same as after "Got it".
 function removeIt(item) {
-  db.update(item.id, { needed: false, gotAt: Date.now(), gotStore: "", logId: "" });
+  db.update(item.id, { needed: false, gotAt: Date.now(), gotStore: "" });
   toast(`${item.name} removed from needed`, () => {
-    db.update(item.id, { needed: true, gotAt: item.gotAt, gotStore: item.gotStore, logId: item.logId });
+    db.update(item.id, { needed: true, gotAt: item.gotAt, gotStore: item.gotStore });
   });
 }
 
-// Within an hour of "Got it", going back counts as a correction: the quantity stays
-// and the history line is removed. After that, it's a new need, so it starts at 1.
+// The quantity is kept for an hour after check out or Remove. After that it starts at 1.
 function needIt(item, more = {}) {
-  const correction = Date.now() - item.gotAt < HOUR;
-  db.update(item.id, { needed: true, qty: correction ? item.qty : 1, logId: "", ...more });
-  if (correction && item.logId) db.log.remove(item.logId);
+  const recent = Date.now() - item.gotAt < HOUR;
+  db.update(item.id, { needed: true, cart: false, qty: recent ? item.qty : 1, ...more });
   toast(`${item.name} moved to needed`, () => {
-    db.update(item.id, { needed: false, qty: item.qty, logId: item.logId, stores: item.stores });
-    if (correction && item.logId) db.log.put(item.logId, logLine(item));
+    db.update(item.id, { needed: false, cart: false, qty: item.qty, stores: item.stores });
+  });
+}
+
+/* ---------- Check out ---------- */
+
+const fillStores = (select, chosen, blank) => select.replaceChildren(
+  ...(blank ? [new Option(blank, "")] : []),
+  ...STORES.map((name) => new Option(name, name)),
+  ...(chosen && !STORES.includes(chosen) ? [new Option(chosen, chosen)] : []),
+);
+
+$("checkout").onclick = () => {
+  const unknown = inCart().filter((i) => !i.gotStore);
+  if (!unknown.length) { checkOut(""); return; }
+  const select = $("which-form").elements.store;
+  fillStores(select, "", "Choose a store");
+  // A good first guess: the open tab, or the store the rest of the cart came from.
+  select.value = store !== "All" ? store : inCart().find((i) => i.gotStore)?.gotStore || "";
+  $("which-items").textContent = unknown.length === inCart().length ? "This sets the store for everything in the cart."
+    : `For ${unknown.map((i) => i.name).join(", ")}.`;
+  $("which").showModal();
+};
+$("which-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  $("which").close();
+  checkOut(event.target.elements.store.value);
+});
+$("which-cancel").onclick = () => $("which").close();
+
+// Logs the cart as one run per store, then moves everything to Not needed.
+function checkOut(otherwise) {
+  const bought = inCart();
+  if (!bought.length) return;
+  const at = Date.now();
+  const runs = new Map();
+  for (const item of bought) {
+    const from = item.gotStore || otherwise;
+    if (!runs.has(from)) runs.set(from, { id: db.newId(), items: [] });
+    runs.get(from).items.push({ itemId: item.id, name: item.name, qty: item.qty });
+  }
+  for (const [from, run] of runs) db.log.put(run.id, { store: from, at, items: run.items });
+  for (const item of bought) db.update(item.id, { needed: false, cart: false, gotAt: at });
+  const count = `${bought.length} ${bought.length === 1 ? "item" : "items"}`;
+  toast(`${count} logged to History`, () => {
+    for (const run of runs.values()) db.log.remove(run.id);
+    for (const item of bought) db.update(item.id, { needed: false, cart: true, gotAt: item.gotAt });
   });
 }
 
 /* ---------- History ---------- */
 
+const oneLine = (l) => ({
+  itemId: String(l.itemId || ""), name: String(l.name || "Unnamed item"), qty: Math.max(1, Number(l.qty) || 1),
+});
+
+// A run is saved as one record. Runs from before check out existed were saved one
+// item at a time, so those are grouped by store until an hour passes without one.
 function receiveHistory(list) {
-  history = list.map((e) => ({
-    id: e.id,
-    itemId: String(e.itemId || ""),
-    name: String(e.name || "Unnamed item"),
-    qty: Math.max(1, Number(e.qty) || 1),
-    store: String(e.store || ""),
-    at: Number(e.at) || 0,
-  })).sort((a, b) => b.at - a.at);
+  const runs = [];
+  const latest = new Map();
+  for (const doc of [...list].sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0))) {
+    const at = Number(doc.at) || 0;
+    const from = String(doc.store || "");
+    if (Array.isArray(doc.items)) {
+      runs.push({ key: doc.id, docs: [doc], store: from, at, lines: doc.items.map(oneLine) });
+      continue;
+    }
+    let run = latest.get(from);
+    if (!run || run.earliest - at > HOUR) {
+      run = { key: doc.id, docs: [], store: from, at, lines: [] };
+      latest.set(from, run);
+      runs.push(run);
+    }
+    run.earliest = at;
+    run.docs.push(doc);
+    const line = oneLine(doc);
+    const double = run.lines.find((l) => (line.itemId ? l.itemId === line.itemId : l.name === line.name));
+    if (double) double.qty += line.qty; else run.lines.push(line);
+  }
+  history = runs;
   historyLoaded = true;
   if (view === "history") render();
-}
-
-// Things bought at the same store are one visit until an hour passes with nothing bought there.
-function visits() {
-  const all = [];
-  const latest = new Map();
-  for (const entry of history) {
-    let visit = latest.get(entry.store);
-    if (!visit || visit.earliest - entry.at > HOUR) {
-      visit = { store: entry.store, at: entry.at, entries: [] };
-      latest.set(entry.store, visit);
-      all.push(visit);
-    }
-    visit.earliest = entry.at;
-    visit.entries.push(entry);
-  }
-  return all;
 }
 
 function dayAndTime(at) {
@@ -344,51 +390,163 @@ function dayAndTime(at) {
   return `${day}, ${date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
 }
 
-function visitCard(visit) {
+const openRuns = new Set(); // the runs that are expanded; all start collapsed
+
+const photoOf = (line) => (items.find((i) => i.id === line.itemId) || items.find((i) => same(i.name, line.name))
+  || nopes.find((n) => same(n.name, line.name)))?.photo || "";
+
+function runCard(run) {
+  const isOpen = openRuns.has(run.key);
   const card = element("section", "visit");
-  const head = element("div", "visit-head");
-  if (visit.store) {
-    const label = storeLabel(visit.store);
+  const head = element("button", "visit-head");
+  head.type = "button";
+  head.setAttribute("aria-expanded", String(isOpen));
+  if (run.store) {
+    const label = storeLabel(run.store);
     if (label.tagName === "IMG") { label.alt = ""; head.append(label); }
   }
-  const words = element("div", "words");
-  words.append(element("h3", "", visit.store || "Store not chosen"), element("span", "detail", dayAndTime(visit.at)));
+  const words = element("span", "words");
+  words.append(element("span", "name", run.store || "Store not chosen"), element("span", "detail", dayAndTime(run.at)));
   head.append(words);
-  if (!visit.store) {
-    const pick = element("select");
-    pick.setAttribute("aria-label", `Choose the store for ${dayAndTime(visit.at)}`);
-    pick.append(new Option("Choose store", ""), ...STORES.map((name) => new Option(name)));
-    pick.onchange = () => { for (const e of visit.entries) db.log.update(e.id, { store: pick.value }); };
-    head.append(pick);
-  }
+  head.insertAdjacentHTML("beforeend", '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>');
+  head.onclick = () => {
+    if (isOpen) openRuns.delete(run.key); else openRuns.add(run.key);
+    renderHistory();
+    document.querySelector(`[data-run="${CSS.escape(run.key)}"] .visit-head`)?.focus({ preventScroll: true });
+  };
+  card.dataset.run = run.key;
+  card.append(head);
+  if (!isOpen) return card;
 
-  // The same item bought twice in one visit shows once, with the total.
-  const lines = new Map();
-  for (const e of visit.entries) {
-    const key = e.itemId || e.name;
-    const line = lines.get(key);
-    if (line) line.qty += e.qty; else lines.set(key, { ...e });
-  }
   const list = element("ul");
-  for (const line of [...lines.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const line of [...run.lines].sort((a, b) => a.name.localeCompare(b.name))) {
     const li = element("li");
     const photo = element("span", "photo");
-    fillPhoto(photo, line.name, items.find((i) => i.id === line.itemId)?.photo || "");
+    fillPhoto(photo, line.name, photoOf(line));
     const qty = element("span", "qty", `× ${line.qty}`);
     qty.setAttribute("aria-label", `quantity ${line.qty}`);
     li.append(photo, element("span", "words", line.name), qty);
     list.append(li);
   }
-  card.append(head, list);
+  const buttons = element("div", "visit-actions");
+  const edit = element("button", "plain", "Edit");
+  const drop = element("button", "plain danger", "Delete");
+  edit.type = drop.type = "button";
+  edit.onclick = () => openRun(run);
+  drop.onclick = () => askToDrop(run);
+  buttons.append(edit, drop);
+  card.append(list, buttons);
   return card;
 }
 
 function renderHistory() {
-  const all = visits();
-  $("visits").replaceChildren(...all.map(visitCard));
-  $("history-empty").textContent = all.length ? ""
+  $("visits").replaceChildren(...history.map(runCard));
+  $("history-empty").textContent = history.length ? ""
     : !historyLoaded ? "Loading your history…"
-    : "No grocery runs yet. Tap Got it as you shop, and each run shows up here.";
+    : "No grocery runs yet. Put items in the cart with Got it, then check out.";
+}
+
+const savedDoc = ({ id, ...data }) => data;
+const restoreRun = (run) => { for (const doc of run.docs) db.log.put(doc.id, savedDoc(doc)); };
+
+let dropping = null;
+function askToDrop(run) {
+  dropping = run;
+  const count = `${run.lines.length} ${run.lines.length === 1 ? "item" : "items"}`;
+  $("drop-what").textContent = `${run.store || "Store not chosen"}, ${dayAndTime(run.at)}, ${count}. Your grocery list won't change.`;
+  $("drop").showModal();
+}
+$("drop-go").onclick = () => {
+  const run = dropping;
+  for (const doc of run.docs) db.log.remove(doc.id);
+  $("drop").close();
+  toast("Run deleted", () => restoreRun(run));
+};
+$("drop-cancel").onclick = () => $("drop").close();
+
+/* ---------- Editing a run ---------- */
+
+let runEditing = null;
+let runStart = "";
+
+function addRunLine(line = { itemId: "", name: "", qty: 1 }) {
+  const box = element("div", "run-line");
+  box.dataset.itemId = line.itemId;
+  box.dataset.name = line.name;
+  const name = element("input");
+  name.value = line.name;
+  name.maxLength = 80;
+  name.autocomplete = "off";
+  name.placeholder = "Item name";
+  name.setAttribute("aria-label", "Item name");
+  name.setAttribute("list", "item-names");
+  const label = () => name.value.trim() || "item";
+  const qty = element("output", "", line.qty);
+  const step = (text, by, words) => {
+    const button = element("button", "", text);
+    button.type = "button";
+    button.setAttribute("aria-label", words);
+    button.onclick = () => {
+      qty.textContent = Math.min(99, Math.max(1, Number(qty.textContent) + by));
+      less.disabled = qty.textContent === "1";
+    };
+    return button;
+  };
+  const less = step("−", -1, "One fewer");
+  const more = step("+", 1, "One more");
+  less.disabled = line.qty <= 1;
+  const stepper = element("div", "stepper");
+  stepper.append(less, qty, more);
+  const away = element("button", "run-away", "×");
+  away.type = "button";
+  away.setAttribute("aria-label", `Take ${label()} off this run`);
+  away.onclick = () => box.remove();
+  box.append(name, stepper, away);
+  $("run-lines").append(box);
+  return name;
+}
+
+const runLines = () => [...$("run-lines").children].map((box) => ({
+  box, name: box.querySelector("input").value.trim(), qty: Number(box.querySelector("output").textContent),
+}));
+const runState = () => JSON.stringify([$("run-form").elements.store.value, runLines().map((l) => [l.name, l.qty])]);
+
+function openRun(run) {
+  runEditing = run;
+  const select = $("run-form").elements.store;
+  fillStores(select, run.store, run.store ? "" : "Store not chosen");
+  select.value = run.store;
+  $("run-when").textContent = dayAndTime(run.at);
+  $("run-error").textContent = "";
+  $("item-names").replaceChildren(...items.map((i) => new Option(i.name)));
+  $("run-lines").replaceChildren();
+  for (const line of [...run.lines].sort((a, b) => a.name.localeCompare(b.name))) addRunLine(line);
+  runStart = runState();
+  $("run-editor").showModal();
+}
+$("run-add").onclick = () => addRunLine().focus();
+
+$("run-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const run = runEditing;
+  const lines = runLines().filter((l) => l.name).map(({ box, name, qty }) => ({
+    // A renamed line points to the grocery item with that name, if there is one.
+    itemId: same(name, box.dataset.name) ? box.dataset.itemId : items.find((i) => same(i.name, name))?.id || "",
+    name, qty,
+  }));
+  if (!lines.length) { $("run-error").textContent = "Add at least one item, or delete the run instead."; return; }
+  const [first, ...rest] = run.docs;
+  db.log.put(first.id, { store: event.target.elements.store.value, at: run.at, items: lines });
+  for (const doc of rest) db.log.remove(doc.id);
+  openRuns.add(first.id);
+  $("run-editor").close();
+  toast("Run saved", () => restoreRun(run));
+});
+$("run-cancel").onclick = () => $("run-editor").close();
+
+function leaveRun() {
+  if (runState() === runStart) { $("run-editor").close(); return; }
+  askUnsaved("Save changes to this run?", () => $("run-form").requestSubmit(), () => $("run-editor").close());
 }
 
 /* ---------- Nope ---------- */
@@ -442,8 +600,8 @@ function returnNope(needed) {
   const existing = items.find((i) => same(i.name, nope.name));
   const { id, ...before } = existing || { id: db.newId() };
   if (existing) {
-    const fresh = needed && !existing.needed ? { qty: 1, logId: "" } : {};
-    db.update(id, { ...keepDetails(existing, nope), needed, ...fresh });
+    const fresh = needed && !existing.needed ? { qty: 1 } : {};
+    db.update(id, { ...keepDetails(existing, nope), needed, cart: false, ...fresh });
   } else {
     db.put(id, { name: nope.name, ...keepDetails(nope), qty: 1, needed });
   }
@@ -547,6 +705,11 @@ function row(item) {
   const words = element("span", "words");
   words.append(element("span", "name", item.name));
   if (item.note) words.append(element("span", "detail", item.note));
+  if (item.cart && item.gotStore) {
+    const where = element("span", "detail where");
+    where.append(storeLabel(item.gotStore));
+    words.append(where);
+  }
   if (item.needed && store === "All" && item.stores.length) {
     const where = element("span", "detail where");
     where.append(...[...item.stores].sort().map(storeLabel));
@@ -556,10 +719,16 @@ function row(item) {
   open.onclick = () => openEditor(item);
 
   const controls = element("div", "controls");
-  const toggle = element("button", "toggle", item.needed ? "Got it" : "Need it");
+  const [action, act] = item.needed ? ["Got it", gotIt] : item.cart ? ["Put back", putBack] : ["Need it", needIt];
+  const toggle = element("button", "toggle", action);
   toggle.dataset.key = "toggle";
-  toggle.setAttribute("aria-label", `${item.needed ? "Got it" : "Need it"}: ${item.name}`);
-  toggle.onclick = () => (item.needed ? gotIt(item) : needIt(item));
+  toggle.setAttribute("aria-label", `${action}: ${item.name}`);
+  toggle.onclick = () => act(item);
+  if (item.cart) {
+    const qty = element("span", "qty", `× ${item.qty}`);
+    qty.setAttribute("aria-label", `quantity ${item.qty}`);
+    controls.append(qty);
+  }
   controls.append(toggle);
 
   if (item.needed) {
@@ -635,15 +804,20 @@ function render() {
     .filter((i) => atStore(i, store) && i.name.toLowerCase().includes(search))
     .sort((a, b) => a.name.localeCompare(b.name));
   const needed = visible.filter((i) => i.needed);
-  const other = visible.filter((i) => !i.needed);
+  const other = visible.filter((i) => !i.needed && !i.cart);
+  // There's one cart, so it shows on every store's tab.
+  const cart = inCart().filter((i) => i.name.toLowerCase().includes(search)).sort((a, b) => a.name.localeCompare(b.name));
 
   $("needed").replaceChildren(...needed.map(row));
   $("other").replaceChildren(...other.map(row));
+  $("cart").replaceChildren(...cart.map(row));
+  $("cart-count").textContent = cart.length || "";
+  $("cart-section").hidden = !cart.length;
   $("needed-count").textContent = needed.length || "";
   $("other-section").hidden = !other.length;
   $("needed-empty").textContent = needed.length ? ""
     : !loaded ? "Loading your list…"
-    : search && other.length ? "No needed items match. See below."
+    : search && (other.length || cart.length) ? "No needed items match. See below."
     : search ? "Not on your list yet. Tap Add to create it."
     : items.length ? "Nothing needed here."
     : "Type your first item above, then tap Add. Tap an item to give it a photo, note or store.";
@@ -696,6 +870,8 @@ function addItem(name, nope = null) {
     if (existing.needed) {
       if (more.stores) db.update(existing.id, more);
       toast(`${existing.name} is already on the list`);
+    } else if (existing.cart) {
+      toast(`${existing.name} is already in the cart`);
     } else {
       needIt(existing, more);
     }
@@ -781,7 +957,14 @@ function formState() {
 // Clicking outside or pressing Esc closes the window. Unsaved changes get a question first.
 function leaveEditor() {
   if (formState() === editStart) { $("editor").close(); return; }
-  $("unsaved-title").textContent = editing.id ? `Save changes to ${editing.name}?` : "Save this nope?";
+  askUnsaved(editing.id ? `Save changes to ${editing.name}?` : "Save this nope?",
+    () => $("edit-form").requestSubmit(), () => $("editor").close());
+}
+
+let leaving = null;
+function askUnsaved(title, save, discard) {
+  leaving = { save, discard };
+  $("unsaved-title").textContent = title;
   $("unsaved").showModal();
 }
 
@@ -820,13 +1003,21 @@ onClickOutside($("unsaved"), () => $("unsaved").close());
 onClickOutside($("move"), () => $("move").close());
 onClickOutside($("warn"), () => $("warn").close());
 onClickOutside($("return"), () => $("return").close());
+onClickOutside($("which"), () => $("which").close());
+onClickOutside($("drop"), () => $("drop").close());
+onClickOutside($("run-editor"), leaveRun);
+$("run-editor").addEventListener("cancel", (event) => {
+  if (event.target !== $("run-editor")) return;
+  event.preventDefault();
+  leaveRun();
+});
 $("editor").addEventListener("cancel", (event) => {
   if (event.target !== $("editor")) return; // closing the photo picker also sends "cancel"
   event.preventDefault();
   leaveEditor();
 });
-$("unsaved-save").onclick = () => { $("unsaved").close(); $("edit-form").requestSubmit(); };
-$("unsaved-discard").onclick = () => { $("unsaved").close(); $("editor").close(); };
+$("unsaved-save").onclick = () => { $("unsaved").close(); leaving.save(); };
+$("unsaved-discard").onclick = () => { $("unsaved").close(); leaving.discard(); };
 $("unsaved-back").onclick = () => $("unsaved").close();
 
 $("edit-form").addEventListener("submit", (event) => {
