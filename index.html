@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon.png?v=11">
   <link rel="icon" href="icon.png?v=11">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=33">
+  <link rel="stylesheet" href="style.css?v=34">
 </head>
 <body>
   <noscript>This list needs JavaScript turned on.</noscript>
@@ -64,6 +64,7 @@
     <main id="history-view" hidden>
       <button type="button" class="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>Groceries</button>
       <h2>History</h2>
+      <input type="search" id="past-search" aria-label="Search past purchases" placeholder="Search past items or stores" autocomplete="off" enterkeyhint="search" maxlength="80" hidden>
       <p id="history-empty" class="empty"></p>
       <div id="visits"></div>
     </main>
@@ -206,6 +207,6 @@
 
   <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
 
-  <script type="module" src="app.js?v=33"></script>
+  <script type="module" src="app.js?v=34"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=33";
+import { firebaseConfig, logoKey } from "./config.js?v=34";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo. A name ending in .png is a
@@ -486,7 +486,11 @@ const openRuns = new Set(); // the runs that are expanded; all start collapsed
 const photoOf = (line) => (items.find((i) => i.id === line.itemId) || items.find((i) => same(i.name, line.name))
   || nopes.find((n) => same(n.name, line.name)))?.photo || "";
 
-function runCard(run) {
+// Ignores capitals and accents, so "creme" finds "Crème".
+const plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+// found holds the items that match a search. They show even while the run is collapsed.
+function runCard(run, found = []) {
   const isOpen = openRuns.has(run.key);
   const card = element("section", "visit");
   const head = element("button", "visit-head");
@@ -507,10 +511,11 @@ function runCard(run) {
   };
   card.dataset.run = run.key;
   card.append(head);
-  if (!isOpen) return card;
+  const lines = isOpen ? run.lines : found;
+  if (!lines.length) return card;
 
   const list = element("ul");
-  for (const line of [...run.lines].sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const line of [...lines].sort((a, b) => a.name.localeCompare(b.name))) {
     const li = element("li");
     const photo = element("span", "photo");
     fillPhoto(photo, line.name, photoOf(line));
@@ -519,6 +524,7 @@ function runCard(run) {
     li.append(photo, element("span", "words", line.name), qty);
     list.append(li);
   }
+  if (!isOpen) { card.append(list); return card; }
   const buttons = element("div", "visit-actions");
   const edit = element("button", "plain", "Edit");
   const drop = element("button", "plain danger", "Delete");
@@ -531,11 +537,21 @@ function runCard(run) {
 }
 
 function renderHistory() {
-  $("visits").replaceChildren(...history.map(runCard));
-  $("history-empty").textContent = history.length ? ""
+  const typed = plain($("past-search").value.trim());
+  const cards = [];
+  for (const run of history) {
+    const found = typed ? run.lines.filter((l) => plain(l.name).includes(typed)) : [];
+    if (!typed || found.length || plain(run.store).includes(typed)) cards.push(runCard(run, found));
+  }
+  $("visits").replaceChildren(...cards);
+  $("past-search").hidden = !history.length;
+  $("history-empty").textContent = cards.length ? ""
+    : history.length ? "No past purchases match."
     : !historyLoaded ? "Loading your history…"
     : "No grocery runs yet. Put items in the cart with Got it, then check out.";
 }
+$("past-search").addEventListener("input", () => { openRuns.clear(); renderHistory(); });
+$("past-search").addEventListener("keydown", (event) => { if (event.key === "Enter") event.target.blur(); });
 
 const savedDoc = ({ id, ...data }) => data;
 const restoreRun = (run) => { for (const doc of run.docs) db.log.put(doc.id, savedDoc(doc)); };
@@ -1300,6 +1316,7 @@ document.addEventListener("keydown", (event) => {
 // Groceries comes back to the store that was open before.
 function goTo(name) {
   view = name;
+  $("past-search").value = "";
   if (name === "history") db.openHistory();
   render();
   window.scrollTo(0, 0);

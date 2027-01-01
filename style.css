@@ -198,3 +198,4 @@ dialog::backdrop { background: rgb(13 26 49 / .55); }
 .store-options { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 .store-option { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: .4rem .7rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); color: var(--ink); font-weight: 600; text-align: left; }
 #which-cancel { margin-top: .5rem; }
+#past-search { margin-top: .6rem; }
