@@ -18,3 +18,5 @@ A shared grocery list for two people, made for iPhone.
 The list (`items`), past grocery runs (`history`) and things not to buy (`nopes`) are stored in Firebase, not here. Only the accounts named in the Firebase rules can open it.
 
 After changing `style.css`, `app.js` or `config.js`, raise the `?v=` numbers in `index.html` and `app.js` so phones load the new version.
+
+Product types, and the words used to guess them, are in `types.js`.

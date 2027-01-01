@@ -1,4 +1,5 @@
-import { firebaseConfig, logoKey } from "./config.js?v=34";
+import { firebaseConfig, logoKey } from "./config.js?v=36";
+import { TYPES, guessType } from "./types.js?v=36";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo. A name ending in .png is a
@@ -22,6 +23,8 @@ const $ = (id) => document.getElementById(id);
 
 let items = [];        // every item, needed or not
 let store = "All";     // the selected store tab
+let typeShown = "";     // the product type being shown, or "" for all
+const openTypes = new Set(); // the groups unfolded in Not needed
 let view = "list";     // "list", "history" or "nope"
 let history = [];      // past grocery runs, newest first
 let historyLoaded = false;
@@ -212,6 +215,7 @@ function receive(list) {
     note: String(i.note || ""),
     qty: Math.max(1, Number(i.qty) || 1),
     stores: storesNow(i.stores),
+    type: TYPES.includes(i.type) ? i.type : "", // "" until someone picks one; see typeOf
     needed: Boolean(i.needed),
     cart: Boolean(i.cart) && !i.needed,   // picked up, but not checked out yet
     gotAt: Number(i.gotAt) || 0,          // when it was last picked up, checked out or removed
@@ -222,6 +226,9 @@ function receive(list) {
   loaded = true;
   render();
 }
+
+// The type someone picked, or a guess from the name.
+const typeOf = (item) => item.type || guessType(item.name);
 
 const atStore = (item, name) => name === "All" || !item.stores.length || item.stores.includes(name);
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -403,7 +410,7 @@ function openCarts() {
 }
 
 function cartSection({ key, store: from, list }, search) {
-  const shown = list.filter((i) => i.name.toLowerCase().includes(search));
+  const shown = list.filter((i) => i.name.toLowerCase().includes(search) && isShown(i));
   if (!shown.length) return null;
   const section = element("section", "cart");
   section.dataset.cart = from;
@@ -420,6 +427,7 @@ function cartSection({ key, store: from, list }, search) {
   button.onclick = () => (from ? checkOut(list, from) : askWhere(list));
   head.append(title, button);
   section.append(head);
+  if (shown.length < list.length) section.append(element("p", "hint", `Showing ${shown.length} of ${list.length}. Check out logs all ${list.length}.`));
   if (!from) {
     const options = element("div", "store-options");
     options.setAttribute("role", "group");
@@ -666,6 +674,7 @@ function receiveNopes(list) {
     note: String(n.groceryNote || ""),
     photo: typeof n.photo === "string" && n.photo.startsWith("data:image/") ? n.photo : "",
     stores: storesNow(n.stores),
+    type: TYPES.includes(n.type) ? n.type : "",
     at: Number(n.at) || 0,
   })).sort((a, b) => a.name.localeCompare(b.name));
   nopesLoaded = true;
@@ -683,15 +692,16 @@ function findNope(name) {
 }
 
 const nopeData = (n) => ({
-  name: n.name, reason: n.reason, photo: n.photo, stores: n.stores, groceryNote: n.note, at: n.at || Date.now(),
+  name: n.name, reason: n.reason, photo: n.photo, stores: n.stores, type: n.type || "", groceryNote: n.note, at: n.at || Date.now(),
 });
 
-// Photos, notes and stores follow an item everywhere. When both lists hold a copy,
+// Photos, notes, stores and types follow an item everywhere. When both lists hold a copy,
 // the first one wins and the second fills in whatever is missing.
 const keepDetails = (first, second) => ({
   photo: first.photo || second?.photo || "",
   note: first.note || second?.note || "",
   stores: first.stores.length ? first.stores : second?.stores || [],
+  type: first.type || second?.type || "",
 });
 
 // Shows the reason, then asks which grocery list the nope should go back to.
@@ -860,6 +870,43 @@ function row(item) {
   return li;
 }
 
+const isShown = (item) => !typeShown || typeOf(item) === typeShown;
+
+function listOf(list) {
+  const ul = element("ul");
+  ul.append(...list.map(row));
+  return ul;
+}
+
+// Splits a list into its types. Foldable groups start folded, with a button to open each.
+function byType(list, foldable) {
+  return TYPES.map((type) => {
+    const group = list.filter((i) => typeOf(i) === type);
+    if (!group.length) return null;
+    const open = !foldable || openTypes.has(type);
+    const section = element("div", "type-group");
+    const title = element("h3");
+    if (foldable) {
+      const button = element("button", "", `${type} ${group.length}`);
+      button.type = "button";
+      button.setAttribute("aria-expanded", String(open));
+      button.insertAdjacentHTML("beforeend", '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg>');
+      button.onclick = () => {
+        if (open) openTypes.delete(type); else openTypes.add(type);
+        render();
+        document.querySelector(`#other [data-type="${type}"] button`)?.focus({ preventScroll: true });
+      };
+      title.append(button);
+    } else {
+      title.textContent = `${type} ${group.length}`;
+    }
+    section.dataset.type = type;
+    section.append(title);
+    if (open) section.append(listOf(group));
+    return section;
+  }).filter(Boolean);
+}
+
 function render() {
   // Remember which button was focused, because the rows are rebuilt.
   const active = document.activeElement;
@@ -894,21 +941,28 @@ function render() {
 
   const search = $("add-name").value.trim().toLowerCase();
   const visible = items
-    .filter((i) => atStore(i, store) && i.name.toLowerCase().includes(search))
+    .filter((i) => atStore(i, store) && i.name.toLowerCase().includes(search) && isShown(i))
     .sort((a, b) => a.name.localeCompare(b.name));
   const needed = visible.filter((i) => i.needed);
   const other = visible.filter((i) => !i.needed && !i.cart);
   // A store's tab shows that store's cart. All shows every open cart.
   const carts = openCarts().filter((c) => store === "All" || c.store === store)
     .map((c) => cartSection(c, search)).filter(Boolean);
-  $("needed").replaceChildren(...needed.map(row));
-  $("other").replaceChildren(...other.map(row));
+  // One type on its own needs no headings. Searching unfolds every group.
+  $("needed").replaceChildren(...(typeShown ? [listOf(needed)] : byType(needed, false)));
+  $("other").replaceChildren(...(typeShown ? [listOf(other)] : byType(other, !search)));
+  $("type-label").textContent = `Type: ${typeShown || "All"}`;
+  $("type-button").classList.toggle("on", Boolean(typeShown));
+  $("add-name").placeholder = typeShown ? `Find or add in ${typeShown}` : "Find or add an item";
   $("carts").replaceChildren(...carts);
   $("needed-count").textContent = needed.length || "";
   $("other-section").hidden = !other.length;
   $("needed-empty").textContent = needed.length ? ""
     : !loaded ? "Loading your list…"
     : search && (other.length || carts.length) ? "No needed items match. See below."
+    : typeShown && search && items.some((i) => i.name.toLowerCase().includes(search) && !isShown(i))
+      ? `Nothing else in ${typeShown} matches. Set Type to All to search everything.`
+    : typeShown && !search ? `No ${typeShown} items needed here.`
     : search ? "Not on your list yet. Tap Add to create it."
     : items.length ? "Nothing needed here."
     : "Type your first item above, then tap Add. Tap an item to give it a photo, note or store.";
@@ -956,6 +1010,9 @@ $("add-form").addEventListener("submit", (event) => {
 function addItem(name, nope = null) {
   $("add-name").value = "";
   const existing = items.find((i) => same(i.name, name));
+  // Never leave the item hidden by the chosen type.
+  const type = existing ? typeOf(existing) : typeShown || nope?.type || "";
+  if (typeShown && type !== typeShown) typeShown = "";
   if (existing) {
     const more = atStore(existing, store) ? {} : { stores: [...existing.stores, store] };
     if (existing.needed) {
@@ -969,7 +1026,7 @@ function addItem(name, nope = null) {
   } else {
     db.put(db.newId(), {
       name, qty: 1, needed: true,
-      ...keepDetails({ photo: "", note: "", stores: store === "All" ? [] : [store] }, nope),
+      ...keepDetails({ photo: "", note: "", stores: store === "All" ? [] : [store], type: typeShown }, nope),
       ...(nope?.stores.length && store !== "All" ? { stores: [...new Set([...nope.stores, store])] } : {}),
     });
   }
@@ -1011,12 +1068,22 @@ function showEditPhoto() {
   $("photo-remove").hidden = !editPhoto;
 }
 
+$("edit-form").elements.type.replaceChildren(...TYPES.map((name) => new Option(name, name)));
+let typePicked = false; // until someone picks a type, it follows the name
+$("edit-form").elements.type.addEventListener("change", () => { typePicked = true; });
+$("edit-form").elements.name.addEventListener("input", (event) => {
+  if (!typePicked && !editing.type) $("edit-form").elements.type.value = guessType(event.target.value);
+});
+
 function openEditor(item, kind = "item") {
   editing = item;
   editKind = kind;
   const isNope = kind === "nope";
   $("editor-title").textContent = !isNope ? "Edit item" : item.id ? "Edit nope" : "Add to Nope";
   $("reason-field").hidden = !isNope;
+  $("type-field").hidden = isNope;
+  $("edit-form").elements.type.value = typeOf(item);
+  typePicked = false;
   $("stores-hint").hidden = isNope;
   $("edit-form").elements.reason.value = item.reason || "";
   $("edit-nope").hidden = isNope;
@@ -1041,6 +1108,7 @@ function formState() {
     form.elements.note.value.trim(),
     form.elements.reason.value.trim(),
     [...form.querySelectorAll('[name="stores"]:checked')].map((box) => box.value),
+    form.elements.type.value,
     editPhoto,
   ]);
 }
@@ -1128,6 +1196,7 @@ function formDetails() {
     note: form.elements.note.value.trim(),
     stores: storeBoxes().filter((box) => box.checked).map((box) => box.value),
     photo: editPhoto,
+    type: typePicked ? form.elements.type.value : editing.type || "",
   };
 }
 
@@ -1300,6 +1369,22 @@ new ResizeObserver(() => {
 /* ---------- Light and dark ---------- */
 
 // The choice isn't saved on purpose: the app always starts in light mode.
+function showTypes(open) {
+  if (open) {
+    $("type-menu").replaceChildren(...["", ...TYPES].map((type) => {
+      const button = element("button", "", type || "All types");
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(type === typeShown));
+      button.onclick = () => { typeShown = type; showTypes(false); render(); };
+      return button;
+    }));
+  }
+  $("type-menu").hidden = $("type-cover").hidden = !open;
+  $("type-button").setAttribute("aria-expanded", String(open));
+}
+$("type-button").onclick = () => showTypes($("type-menu").hidden);
+$("type-cover").onclick = () => showTypes(false);
+
 function showMenu(open) {
   $("menu").hidden = $("menu-cover").hidden = !open;
   $("menu-button").setAttribute("aria-expanded", String(open));
@@ -1308,7 +1393,9 @@ $("menu-button").onclick = () => showMenu($("menu").hidden);
 $("menu-cover").onclick = () => showMenu(false);
 $("menu").addEventListener("click", () => showMenu(false));
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || $("menu").hidden) return;
+  if (event.key !== "Escape") return;
+  if (!$("type-menu").hidden) { showTypes(false); $("type-button").focus(); }
+  if ($("menu").hidden) return;
   showMenu(false);
   $("menu-button").focus();
 });

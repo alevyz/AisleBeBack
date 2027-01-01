@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon.png?v=11">
   <link rel="icon" href="icon.png?v=11">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=34">
+  <link rel="stylesheet" href="style.css?v=36">
 </head>
 <body>
   <noscript>This list needs JavaScript turned on.</noscript>
@@ -46,18 +46,21 @@
       <form id="add-form">
         <input id="add-name" aria-label="Find or add an item" placeholder="Find or add an item" autocomplete="off" enterkeyhint="done" maxlength="80">
         <button class="primary">Add</button>
+        <button type="button" id="type-button" aria-expanded="false" aria-controls="type-menu"><span id="type-label">Type: All</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6"/></svg></button>
+        <div id="type-cover" hidden></div>
+        <div id="type-menu" role="group" aria-label="Show one product type" hidden></div>
       </form>
     </header>
     <main id="list-view">
       <section aria-labelledby="needed-title">
         <h2 id="needed-title">Needed <span id="needed-count"></span></h2>
-        <ul id="needed"></ul>
+        <div id="needed"></div>
         <p id="needed-empty" class="empty"></p>
       </section>
       <div id="carts"></div>
       <section id="other-section" aria-labelledby="other-title">
         <h2 id="other-title">Not needed</h2>
-        <ul id="other"></ul>
+        <div id="other"></div>
       </section>
     </main>
     <!-- Past grocery runs -->
@@ -88,8 +91,11 @@
       <div class="photo-row">
         <div id="edit-photo" class="photo"></div>
         <div>
-          <label class="file-button">Choose photo<input id="photo-input" type="file" accept="image/*"></label>
-          <button type="button" id="photo-remove" class="plain">Remove photo</button>
+          <div class="photo-buttons">
+            <label class="file-button">Choose photo<input id="photo-input" type="file" accept="image/*"></label>
+            <button type="button" id="photo-remove" class="plain" aria-label="Remove photo">Remove</button>
+          </div>
+          <label id="type-field">Type <select name="type"></select></label>
         </div>
       </div>
       <label>Name <input name="name" required maxlength="80" autocomplete="off"></label>
@@ -207,6 +213,6 @@
 
   <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
 
-  <script type="module" src="app.js?v=34"></script>
+  <script type="module" src="app.js?v=36"></script>
 </body>
 </html>
