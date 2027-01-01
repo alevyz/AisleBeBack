@@ -126,7 +126,7 @@ input:focus::placeholder { color: color-mix(in srgb, var(--soft) 80%, var(--ink)
 
 /* Items */
 section { margin-top: 1rem; }
-#other-section, .cart { margin-top: 2.25rem; }
+#other-section, #also-section, .cart { margin-top: 2.25rem; }
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
 .cart .controls { display: flex; align-items: center; gap: .7rem; }
 .cart .toggle { background: none; color: var(--main); }
@@ -214,3 +214,8 @@ dialog::backdrop { background: rgb(13 26 49 / .55); }
 #past-search { margin-top: .6rem; }
 .photo-buttons { display: flex; align-items: center; gap: .25rem; }
 .photo-buttons .file-button { padding-left: .8rem; padding-right: .8rem; white-space: nowrap; }
+.logo.elsewhere { opacity: .35; filter: grayscale(1); }
+.store-name.elsewhere { opacity: .6; }
+#also-section .hint { margin: .3rem 0 0; }
+#also .toggle { background: none; color: var(--main); }
+#also .photo { width: 3.5rem; height: 3.5rem; border-radius: .7rem; font-size: 1.4rem; }

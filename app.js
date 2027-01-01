@@ -1,5 +1,5 @@
-import { firebaseConfig, logoKey } from "./config.js?v=37";
-import { TYPES, guessType } from "./types.js?v=37";
+import { firebaseConfig, logoKey } from "./config.js?v=38";
+import { TYPES, guessType } from "./types.js?v=38";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo. A name ending in .png is a
@@ -16,6 +16,13 @@ const STORES = Object.keys(STORE_SITES).sort();
 // Stores that were renamed, so anything saved under the old name still counts.
 const RENAMED = { "Grand Lake": "Farmers Market" };
 const storeNow = (name) => RENAMED[name] || String(name || "");
+// Bought from on purpose, so an item only belongs here when its box is ticked, and it
+// only counts here when no other store is ticked.
+const ON_PURPOSE = "Farmers Market";
+
+// From most visited to least. Used until the history has enough runs to tell.
+const USUAL_ORDER = ["Whole Foods", "Safeway", "Berkeley Bowl", "Farmers Market", "Trader Joe's"];
+const ENOUGH_RUNS = 10;
 const storesNow = (list) => (Array.isArray(list) ? [...new Set(list.map(storeNow))] : []);
 
 const FIREBASE = "https://www.gstatic.com/firebasejs/13.5.1";
@@ -72,7 +79,7 @@ function localDatabase() {
     receive(list);
   };
   return {
-    start: () => { receiveNopes(readNopes()); receive(read()); },
+    start: () => { receiveNopes(readNopes()); receive(read()); receiveHistory(readLog()); },
     nopes: {
       put: (id, data) => writeNopes([...readNopes().filter((n) => n.id !== id), { id, ...data }]),
       update: (id, changes) => writeNopes(readNopes().map((n) => (n.id === id ? { ...n, ...changes } : n))),
@@ -122,7 +129,6 @@ async function startShared() {
   let stopNopes = null;
 
   db = {
-    // Loads only when the History tab is first opened, to save on reads.
     openHistory: () => {
       if (stopHistory) return;
       stopHistory = fs.onSnapshot(fs.query(log, fs.orderBy("at", "desc"), fs.limit(500)), (snapshot) => {
@@ -153,6 +159,7 @@ async function startShared() {
     $("signout").hidden = !user;
     if (!user) return;
     render();
+    db.openHistory();
     stop = fs.onSnapshot(list, (snapshot) => {
       showProblems();
       receive(snapshot.docs.map((d) => ({ ...d.data(), id: d.id })));
@@ -230,7 +237,9 @@ function receive(list) {
 // The type someone picked, or a guess from the name.
 const typeOf = (item) => item.type || guessType(item.name);
 
-const atStore = (item, name) => name === "All" || !item.stores.length || item.stores.includes(name);
+// An item with no stores ticked can come from any of them, except the one bought from on purpose.
+const soldAt = (item, name) => (item.stores.length ? item.stores.includes(name) : name !== ON_PURPOSE);
+const atStore = (item, name) => name === "All" || soldAt(item, name);
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 function element(tag, className, text) {
@@ -269,6 +278,49 @@ function storeLabel(name) {
   return img;
 }
 
+/* ---------- Which store each needed item counts at ---------- */
+
+// The stores, most visited first.
+function byVisits() {
+  const rank = (name) => (USUAL_ORDER.indexOf(name) + 1 || USUAL_ORDER.length + 1);
+  const visits = new Map();
+  const runs = history.filter((run) => STORES.includes(run.store));
+  if (runs.length >= ENOUGH_RUNS) for (const run of runs) visits.set(run.store, (visits.get(run.store) || 0) + 1);
+  return [...STORES].sort((a, b) => (visits.get(b) || 0) - (visits.get(a) || 0) || rank(a) - rank(b));
+}
+
+// Counts every needed item at one store:
+// 1. The most visited store gets everything it sells.
+// 2. Stores with an open cart come next, so the list doesn't shift while you shop.
+// 3. The rest goes to the fewest stores that sell it all. Ties go to the most visited.
+function countStores() {
+  const counted = new Map();
+  const order = byVisits().filter((name) => name !== ON_PURPOSE);
+  const take = (names, list) => list.filter((item) => {
+    const name = names.find((n) => soldAt(item, n));
+    if (name) counted.set(item.id, name);
+    return !name;
+  });
+  let left = items.filter((i) => i.needed);
+  left = take(order.slice(0, 1), left);
+  left = take(order.filter((name) => inCart().some((i) => i.gotStore === name)), left);
+  const coverable = left.filter((i) => order.some((name) => soldAt(i, name)));
+  if (coverable.length) {
+    // Tries every group of stores. Lower bits are more visited stores, so for groups of
+    // one size, the smaller number is the group with the more visited stores.
+    let best = null;
+    for (let group = 1; group < 2 ** order.length; group += 1) {
+      const names = order.filter((_, n) => group & (1 << n));
+      if (best && names.length >= best.length) continue;
+      if (coverable.every((i) => names.some((name) => soldAt(i, name)))) best = names;
+    }
+    left = take(best, left);
+  }
+  for (const item of left) counted.set(item.id, item.stores.find((name) => STORES.includes(name)) || "");
+  return counted;
+}
+let countedAt = new Map();
+
 /* ---------- Got it and Need it ---------- */
 
 const HOUR = 60 * 60 * 1000;
@@ -286,8 +338,6 @@ const PHONE = (() => {
 
 const inCart = () => items.filter((i) => i.cart);
 
-// An item with no stores ticked can come from any of them.
-const soldAt = (item, name) => !item.stores.length || item.stores.includes(name);
 const storesForAll = (list) => STORES.filter((name) => list.every((i) => soldAt(i, name)));
 
 // The stores to offer for a cart: those that sell everything in it. If no store
@@ -436,7 +486,7 @@ function cartSection({ key, store: from, list }, search) {
     section.append(element("p", "hint", `Which store? ${optionsHint(list)}`.trim()), options);
   }
   const rows = element("ul");
-  rows.append(...shown.sort((a, b) => a.name.localeCompare(b.name)).map(row));
+  rows.append(...shown.sort((a, b) => a.name.localeCompare(b.name)).map((i) => row(i)));
   section.append(rows);
   return section;
 }
@@ -473,7 +523,7 @@ function receiveHistory(list) {
   }
   history = runs;
   historyLoaded = true;
-  if (view === "history") render();
+  render(); // past runs also decide which store is visited most
 }
 
 function dayAndTime(at) {
@@ -809,7 +859,8 @@ function warnAbout(nope, add) {
 $("warn-stop").onclick = () => { $("warn").close(); $("add-name").value = ""; render(); };
 $("warn-add").onclick = () => { $("warn").close(); addAnyway(); };
 
-function row(item) {
+// also: the item counts at another store, but this one sells it too.
+function row(item, also = false) {
   const li = element("li");
   li.dataset.id = item.id;
 
@@ -824,7 +875,19 @@ function row(item) {
   if (item.note) words.append(element("span", "detail", item.note));
   if (item.needed && store === "All" && item.stores.length) {
     const where = element("span", "detail where");
-    where.append(...[...item.stores].sort().map(storeLabel));
+    for (const name of [...item.stores].sort()) {
+      const label = storeLabel(name);
+      if (name !== countedAt.get(item.id)) label.classList.add("elsewhere");
+      where.append(label);
+    }
+    words.append(where);
+  }
+  if (also) {
+    const name = countedAt.get(item.id);
+    const where = element("span", "detail where");
+    const label = storeLabel(name);
+    where.append(label);
+    if (label.tagName === "IMG") { label.alt = ""; where.append(name); }
     words.append(where);
   }
   open.append(photo, words);
@@ -843,7 +906,7 @@ function row(item) {
   }
   controls.append(toggle);
 
-  if (item.needed) {
+  if (item.needed && !also) {
     const stepper = element("div", "stepper");
     const less = element("button", "", "−");
     less.dataset.key = "less";
@@ -859,7 +922,7 @@ function row(item) {
     controls.append(stepper);
   }
   li.append(open, controls);
-  if (item.needed) {
+  if (item.needed && !also) {
     const remove = element("button", "remove", "Remove");
     remove.type = "button";
     remove.dataset.key = "remove";
@@ -874,7 +937,7 @@ const isShown = (item) => !typeShown || typeOf(item) === typeShown;
 
 function listOf(list) {
   const ul = element("ul");
-  ul.append(...list.map(row));
+  ul.append(...list.map((i) => row(i)));
   return ul;
 }
 
@@ -933,8 +996,10 @@ function render() {
   }
   if (view === "nope") renderNopes();
   if (view === "history") renderHistory();
+  countedAt = countStores();
   for (const tab of $("stores").querySelectorAll("[data-store]")) {
-    const count = items.filter((i) => i.needed && atStore(i, tab.dataset.store)).length;
+    const name = tab.dataset.store;
+    const count = items.filter((i) => i.needed && (name === "All" || countedAt.get(i.id) === name)).length;
     tab.setAttribute("aria-pressed", String(view === "list" && tab.dataset.store === store));
     tab.querySelector(".count").textContent = count || "";
   }
@@ -943,7 +1008,11 @@ function render() {
   const visible = items
     .filter((i) => atStore(i, store) && i.name.toLowerCase().includes(search) && isShown(i))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const needed = visible.filter((i) => i.needed);
+  const needed = visible.filter((i) => i.needed && (store === "All" || countedAt.get(i.id) === store));
+  const also = visible.filter((i) => i.needed && !needed.includes(i));
+  $("also-section").hidden = !also.length;
+  $("also-count").textContent = also.length;
+  $("also").replaceChildren(...also.map((i) => row(i, true)));
   const other = visible.filter((i) => !i.needed && !i.cart);
   // A store's tab shows that store's cart. All shows every open cart.
   const carts = openCarts().filter((c) => store === "All" || c.store === store)
@@ -959,11 +1028,12 @@ function render() {
   $("other-section").hidden = !other.length;
   $("needed-empty").textContent = needed.length ? ""
     : !loaded ? "Loading your list…"
-    : search && (other.length || carts.length) ? "No needed items match. See below."
+    : search && (also.length || other.length || carts.length) ? "No needed items match. See below."
     : typeShown && search && items.some((i) => i.name.toLowerCase().includes(search) && !isShown(i))
       ? `Nothing else in ${typeShown} matches. Set Type to All to search everything.`
     : typeShown && !search ? `No ${typeShown} items needed here.`
     : search ? "Not on your list yet. Tap Add to create it."
+    : also.length ? "Nothing counts here right now."
     : items.length ? "Nothing needed here."
     : "Type your first item above, then tap Add. Tap an item to give it a photo, note or store.";
 
@@ -1014,7 +1084,7 @@ function addItem(name, nope = null) {
   const type = existing ? typeOf(existing) : typeShown || nope?.type || "";
   if (typeShown && type !== typeShown) typeShown = "";
   if (existing) {
-    const more = atStore(existing, store) ? {} : { stores: [...existing.stores, store] };
+    const more = atStore(existing, store) ? {} : { stores: existing.stores.length ? [...existing.stores, store] : [...STORES] };
     if (existing.needed) {
       if (more.stores) db.update(existing.id, more);
       toast(`${existing.name} is already on the list`);
