@@ -1,4 +1,4 @@
-import { firebaseConfig, logoKey } from "./config.js?v=29";
+import { firebaseConfig, logoKey } from "./config.js?v=30";
 
 // Change this list to add or remove stores. They always show alphabetically.
 // Each store's web address is used to look up its logo.
@@ -208,7 +208,8 @@ function receive(list) {
     needed: Boolean(i.needed),
     cart: Boolean(i.cart) && !i.needed,   // picked up, but not checked out yet
     gotAt: Number(i.gotAt) || 0,          // when it was last picked up, checked out or removed
-    gotStore: String(i.gotStore || ""),   // and at which store
+    gotStore: String(i.gotStore || ""),   // and at which store ("" until it's known)
+    gotBy: String(i.gotBy || ""),         // and on which phone
     photo: typeof i.photo === "string" && i.photo.startsWith("data:image/") ? i.photo : "",
   }));
   loaded = true;
@@ -257,20 +258,53 @@ function storeLabel(name) {
 
 const HOUR = 60 * 60 * 1000;
 
-// The store you're shopping in: the selected tab, or the item's only store.
-// On the All tab with several possible stores there's no way to know.
-function whereBought(item) {
-  if (store !== "All") return store;
-  return item.stores.length === 1 ? item.stores[0] : "";
-}
+// Tells this phone's picks apart from the other phone's.
+const PHONE = (() => {
+  const fresh = Math.random().toString(36).slice(2, 10);
+  try {
+    const saved = localStorage.getItem("groceries-phone");
+    if (saved) return saved;
+    localStorage.setItem("groceries-phone", fresh);
+  } catch {}
+  return fresh;
+})();
 
 const inCart = () => items.filter((i) => i.cart);
 
-// "Got it" puts an item in the cart. Nothing goes in the history until check out.
+// An item with no stores ticked can come from any of them.
+const soldAt = (item, name) => !item.stores.length || item.stores.includes(name);
+const storesForAll = (list) => STORES.filter((name) => list.every((i) => soldAt(i, name)));
+
+// The stores to offer for a cart: those that sell everything in it. If no store
+// does, those that sell at least one thing in it.
+function storeOptions(list) {
+  const all = storesForAll(list);
+  const some = STORES.filter((name) => list.some((i) => soldAt(i, name)));
+  return all.length ? all : some.length ? some : STORES;
+}
+
+// Where this phone is shopping: the store of its latest pick that isn't checked out.
+const shoppingAt = () => inCart().filter((i) => i.gotBy === PHONE && i.gotStore)
+  .sort((a, b) => b.gotAt - a.gotAt)[0]?.gotStore || "";
+
+// "Got it" puts an item in a store's cart. Nothing goes in the history until check out.
+// On the All tab the store may not be known yet. Those items wait in a cart of their
+// own, one per phone, until a store is chosen or only one store is possible.
 function gotIt(item) {
-  db.update(item.id, { needed: false, cart: true, gotAt: Date.now(), gotStore: whereBought(item) });
-  toast(`${item.name} is in the cart`, () => {
-    db.update(item.id, { needed: true, cart: false, gotAt: item.gotAt, gotStore: item.gotStore });
+  const waiting = inCart().filter((i) => !i.gotStore && i.gotBy === PHONE);
+  const possible = STORES.filter((name) => soldAt(item, name));
+  const here = shoppingAt();
+  const together = storesForAll([...waiting, item]);
+  const from = store !== "All" ? store
+    : possible.includes(here) ? here
+    : possible.length === 1 ? possible[0]
+    : together.length === 1 ? together[0] : "";
+  const joining = from && waiting.every((i) => soldAt(i, from)) ? waiting : [];
+  db.update(item.id, { needed: false, cart: true, gotAt: Date.now(), gotStore: from, gotBy: PHONE });
+  for (const other of joining) db.update(other.id, { gotStore: from });
+  toast(`${item.name} is in the ${from ? `${from} ` : ""}cart`, () => {
+    db.update(item.id, { needed: true, cart: false, gotAt: item.gotAt, gotStore: item.gotStore, gotBy: item.gotBy });
+    for (const other of joining) db.update(other.id, { gotStore: "" });
   });
 }
 
@@ -304,43 +338,91 @@ const fillStores = (select, chosen, blank) => select.replaceChildren(
   ...(chosen && !STORES.includes(chosen) ? [new Option(chosen, chosen)] : []),
 );
 
-$("checkout").onclick = () => {
-  const unknown = inCart().filter((i) => !i.gotStore);
-  // When everything else came from one store, the rest did too. Otherwise, ask.
-  const known = [...new Set(inCart().map((i) => i.gotStore).filter(Boolean))];
-  if (!unknown.length || known.length === 1) { checkOut(known[0]); return; }
-  const select = $("which-form").elements.store;
-  fillStores(select, "", "Choose a store");
-  select.value = store !== "All" ? store : ""; // the open tab is a good first guess
-  $("which-items").textContent = unknown.length === inCart().length ? "This sets the store for everything in the cart."
-    : `For ${unknown.map((i) => i.name).join(", ")}.`;
-  $("which").showModal();
-};
-$("which-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  $("which").close();
-  checkOut(event.target.elements.store.value);
+const countOf = (list) => `${list.length} ${list.length === 1 ? "item" : "items"}`;
+
+// One button per store that a cart could be from.
+const storeButtons = (list, choose) => storeOptions(list).map((name) => {
+  const button = element("button", "store-option");
+  button.type = "button";
+  const label = storeLabel(name);
+  if (label.tagName === "IMG") { label.alt = ""; button.append(label); }
+  button.append(element("span", "", name));
+  button.onclick = () => choose(name);
+  return button;
 });
+
+const optionsHint = (list) => (storesForAll(list).length ? "" : "No single store is ticked for all of these.");
+
+function chooseStore(list, name) {
+  for (const item of list) db.update(item.id, { gotStore: name });
+  toast(`${countOf(list)} moved to the ${name} cart`, () => {
+    for (const item of list) db.update(item.id, { gotStore: "" });
+  });
+}
+
+function askWhere(list) {
+  const options = storeOptions(list);
+  if (options.length === 1) { checkOut(list, options[0]); return; }
+  $("which-hint").textContent = optionsHint(list) || `Tap a store to log ${countOf(list)}.`;
+  $("which-stores").replaceChildren(...storeButtons(list, (name) => { $("which").close(); checkOut(list, name); }));
+  $("which").showModal();
+}
 $("which-cancel").onclick = () => $("which").close();
 
-// Logs the cart as one run per store, then moves everything to Not needed.
-function checkOut(otherwise) {
-  const bought = inCart();
-  if (!bought.length) return;
+// Logs one cart as a run, then moves its items to Not needed. Other carts stay open.
+function checkOut(list, from) {
   const at = Date.now();
-  const runs = new Map();
-  for (const item of bought) {
-    const from = item.gotStore || otherwise;
-    if (!runs.has(from)) runs.set(from, { id: db.newId(), items: [] });
-    runs.get(from).items.push({ itemId: item.id, name: item.name, qty: item.qty });
-  }
-  for (const [from, run] of runs) db.log.put(run.id, { store: from, at, items: run.items });
-  for (const item of bought) db.update(item.id, { needed: false, cart: false, gotAt: at });
-  const count = `${bought.length} ${bought.length === 1 ? "item" : "items"}`;
-  toast(`${count} logged to ${[...runs.keys()].sort().join(" and ")}`, () => {
-    for (const run of runs.values()) db.log.remove(run.id);
-    for (const item of bought) db.update(item.id, { needed: false, cart: true, gotAt: item.gotAt });
+  const id = db.newId();
+  db.log.put(id, { store: from, at, items: list.map((i) => ({ itemId: i.id, name: i.name, qty: i.qty })) });
+  for (const item of list) db.update(item.id, { needed: false, cart: false, gotAt: at });
+  toast(`${countOf(list)} logged to ${from}`, () => {
+    db.log.remove(id);
+    for (const item of list) {
+      db.update(item.id, { needed: false, cart: true, gotAt: item.gotAt, gotStore: item.gotStore, gotBy: item.gotBy });
+    }
   });
+}
+
+// Every open cart: this phone's undecided one, the other phone's, then one per store.
+function openCarts() {
+  const carts = new Map();
+  for (const item of inCart()) {
+    const key = item.gotStore ? `3${item.gotStore}` : !item.gotBy || item.gotBy === PHONE ? "1" : `2${item.gotBy}`;
+    if (!carts.has(key)) carts.set(key, { key, store: item.gotStore, list: [] });
+    carts.get(key).list.push(item);
+  }
+  return [...carts.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+function cartSection({ key, store: from, list }, search) {
+  const shown = list.filter((i) => i.name.toLowerCase().includes(search));
+  if (!shown.length) return null;
+  const section = element("section", "cart");
+  section.dataset.cart = from;
+  const head = element("div", "section-head");
+  const title = element("h2");
+  if (from) {
+    const label = storeLabel(from);
+    if (label.tagName === "IMG") { label.alt = ""; title.append(label); }
+  }
+  title.append(from ? `${from} cart` : key === "1" ? "In the cart" : "In the other phone's cart", " ", element("span", "total", list.length));
+  const button = element("button", "primary checkout", "Check out");
+  button.type = "button";
+  if (from) button.setAttribute("aria-label", `Check out ${from}`);
+  button.onclick = () => (from ? checkOut(list, from) : askWhere(list));
+  head.append(title, button);
+  section.append(head);
+  if (!from) {
+    const options = element("div", "store-options");
+    options.setAttribute("role", "group");
+    options.setAttribute("aria-label", "Which store?");
+    options.append(...storeButtons(list, (name) => chooseStore(list, name)));
+    section.append(element("p", "hint", `Which store? ${optionsHint(list)}`.trim()), options);
+  }
+  const rows = element("ul");
+  rows.append(...shown.sort((a, b) => a.name.localeCompare(b.name)).map(row));
+  section.append(rows);
+  return section;
 }
 
 /* ---------- History ---------- */
@@ -706,11 +788,6 @@ function row(item) {
   const words = element("span", "words");
   words.append(element("span", "name", item.name));
   if (item.note) words.append(element("span", "detail", item.note));
-  if (item.cart && item.gotStore) {
-    const where = element("span", "detail where");
-    where.append(storeLabel(item.gotStore));
-    words.append(where);
-  }
   if (item.needed && store === "All" && item.stores.length) {
     const where = element("span", "detail where");
     where.append(...[...item.stores].sort().map(storeLabel));
@@ -806,19 +883,17 @@ function render() {
     .sort((a, b) => a.name.localeCompare(b.name));
   const needed = visible.filter((i) => i.needed);
   const other = visible.filter((i) => !i.needed && !i.cart);
-  // There's one cart, so it shows on every store's tab.
-  const cart = inCart().filter((i) => i.name.toLowerCase().includes(search)).sort((a, b) => a.name.localeCompare(b.name));
-
+  // A store's tab shows that store's cart. All shows every open cart.
+  const carts = openCarts().filter((c) => store === "All" || c.store === store)
+    .map((c) => cartSection(c, search)).filter(Boolean);
   $("needed").replaceChildren(...needed.map(row));
   $("other").replaceChildren(...other.map(row));
-  $("cart").replaceChildren(...cart.map(row));
-  $("cart-count").textContent = cart.length || "";
-  $("cart-section").hidden = !cart.length;
+  $("carts").replaceChildren(...carts);
   $("needed-count").textContent = needed.length || "";
   $("other-section").hidden = !other.length;
   $("needed-empty").textContent = needed.length ? ""
     : !loaded ? "Loading your list…"
-    : search && (other.length || cart.length) ? "No needed items match. See below."
+    : search && (other.length || carts.length) ? "No needed items match. See below."
     : search ? "Not on your list yet. Tap Add to create it."
     : items.length ? "Nothing needed here."
     : "Type your first item above, then tap Add. Tap an item to give it a photo, note or store.";
@@ -872,7 +947,7 @@ function addItem(name, nope = null) {
       if (more.stores) db.update(existing.id, more);
       toast(`${existing.name} is already on the list`);
     } else if (existing.cart) {
-      toast(`${existing.name} is already in the cart`);
+      toast(`${existing.name} is already in the ${existing.gotStore ? `${existing.gotStore} ` : ""}cart`);
     } else {
       needIt(existing, more);
     }
